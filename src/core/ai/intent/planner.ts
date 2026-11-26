@@ -409,6 +409,42 @@ function arrivalProgressCost(
   return quickStateValue(moved, playerId, chosen, profile) - quickStateValue(state, playerId, chosen, profile);
 }
 
+/** Coste de llegada por debajo del cual un destino se considera "gratis" (no pierde progreso). */
+const FREE_ARRIVAL_EPS = 1;
+/** Un destino gratis que puntúa por encima de esto sí hace algo útil (no es un callejón). */
+const DEAD_END_USEFUL_MIN = 1;
+
+/** ¿Hay una casilla de Ganar Poder utilizable tras mover el peón a `locId`? */
+function hasFreePowerSlot(state: GameState, playerId: PlayerId, locId: LocationId): boolean {
+  const moved = movePawn(state, playerId, locId);
+  return getAvailableSlotIndices(moved, playerId, locId)
+    .some(i => getActionAtSlot(moved, playerId, i)?.type === ActionType.GAIN_POWER);
+}
+
+/**
+ * Ver el comentario en pickMoveDestination: devuelve el destino de escape si la IA está en un
+ * callejón sin salida de Poder (todo destino sin coste de llegada carece de Ganar Poder y no hace
+ * nada útil, pero alguno CON coste sí tiene Ganar Poder y algo que hacer), o null si no lo está.
+ */
+function findPowerDeadEndEscape<T extends { destId: LocationId; val: number; scoreSum: number; arrivalCost: number }>(
+  state: GameState, playerId: PlayerId, evaluated: T[],
+): T | null {
+  const withCost = evaluated.map(e => ({
+    e,
+    free: e.arrivalCost > -FREE_ARRIVAL_EPS,
+    power: hasFreePowerSlot(state, playerId, e.destId),
+  }));
+  const free = withCost.filter(x => x.free);
+  if (free.some(x => x.power || x.e.scoreSum > DEAD_END_USEFUL_MIN)) return null;
+  // La ubicación actual no es un destino este turno, pero sí el siguiente, y llegar a ella ya no
+  // cuesta nada (sus efectos de llegada ya se dispararon): si tiene Ganar Poder, no es un callejón.
+  const here = getPlayer(state, playerId).pawnLocationId;
+  if (hasFreePowerSlot(state, playerId, here)) return null;
+  const escapes = withCost.filter(x => !x.free && x.power && x.e.scoreSum > 0);
+  if (escapes.length === 0) return null;
+  return escapes.sort((a, b) => b.e.val - a.e.val)[0].e;
+}
+
 function pickMoveDestination(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
 ): LocationId {
@@ -460,7 +496,7 @@ function pickMoveDestination(
     // nunca se distinguía de un destino genuinamente sin nada que hacer, y el "no hacer nada"
     // (val=0 exacto) le ganaba siempre a Descartar (val ligeramente negativo) — la IA se quedaba
     // rebotando para siempre entre ubicaciones sin salida, ignorando la única que sí progresaba.
-    return { destId: id, val: scoreSum + arrivalCost - threat * 0.4, didSomething: actionsCount > 0, scoreSum, threat };
+    return { destId: id, val: scoreSum + arrivalCost - threat * 0.4, didSomething: actionsCount > 0, scoreSum, threat, arrivalCost };
   });
 
   let best = evaluated.slice().sort((a, b) => b.val - a.val)[0];
@@ -468,6 +504,18 @@ function pickMoveDestination(
     const alt = evaluated.filter(e => e.didSomething).sort((a, b) => b.val - a.val)[0];
     if (alt && alt.val > best.val - NOOP_OVERRIDE_MARGIN) best = alt;
   }
+
+  // Callejón sin salida de Poder: si ningún destino "gratis" (sin coste de llegada) tiene una
+  // casilla de Ganar Poder libre ni deja hacer nada útil, el turno se repetirá idéntico para
+  // siempre — la comparación de un solo turno no lo ve, porque "no perder nada" (val ≈ 0) siempre
+  // le gana a pagar el coste de llegada. Caso real (2026-11-25, Maléfica): Fuego Verde en Montañas
+  // y el Bosque, Héroes tapando el Poder del Castillo, 0 de Poder → rebotó Castillo↔Cabaña 6
+  // turnos seguidos sin hacer nada, porque perder un Fuego Verde contaba −200. Ahí perder la
+  // Maldición es el único camino: se elige el destino CON Poder que menos cuesta (val más alto).
+  // Es una regla estructural, no un peso: solo se dispara cuando la alternativa es no progresar
+  // nunca más (ver regla 2 de las directrices de ajuste de IA).
+  const powerDead = findPowerDeadEndEscape(state, playerId, evaluated);
+  if (powerDead) best = powerDead;
   if (AI_DEBUG_TRACE) {
     console.error(`[MOVE] from=${player.pawnLocationId} evaluated=${JSON.stringify(evaluated)} chosen=${best.destId}`);
   }

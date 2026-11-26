@@ -246,6 +246,31 @@
     aspect-ratio: 2 / 3;
     border-radius: 12px !important;
   }
+  /* Efectúa el tiro: cartas reveladas a la izquierda y Postigos a la derecha, todas iguales. */
+  :root { --shot-h: var(--fate-h); }
+  /* Escritorio: dos filas (3 + 2 reveladas | 2 + 2 Postigos) y todo sin desplazar. Alto = el de
+     Destino, salvo que no quepa:
+     - a lo ancho: 5 columnas (ancho = alto × 2/3) más márgenes, huecos y el separador central;
+     - a lo alto: 2 filas más ~380px de cabecera, etiquetas, recuento y botón. */
+  /* Móvil: reveladas arriba, una línea dorada y debajo los Postigos. */
+  .shot-group-divider {
+    width: 100%;
+    padding-top: 20px;
+    border-top: 1px solid rgb(var(--gold-rgb) / 0.25);
+  }
+  @media (min-width: 1024px) {
+    :root { --shot-h: min(var(--fate-h), calc((100vw - 48px - 3 * 16px - 64px) / 5 * 1.5), calc((100vh - 380px) / 2)); }
+    .card-size-shot { height: var(--shot-h) !important; }
+    /* +8px de holgura: con el redondeo de subpíxeles la 3ª carta saltaba de fila. */
+    .shot-group--reveal  { width: calc(var(--shot-h) * 2 / 3 * 3 + 2 * 16px + 8px); }
+    .shot-group--wickets { width: calc(var(--shot-h) * 2 / 3 * 2 + 16px + 8px); }
+    .shot-group-divider {
+      width: auto;
+      padding-top: 0; border-top: none;
+      margin-left: 32px; padding-left: 32px;
+      border-left: 1px solid rgb(var(--gold-rgb) / 0.25);
+    }
+  }
   .stage-pick {
     display: flex; flex-direction: column; align-items: center; gap: 6px;
     border-radius: 12px;
@@ -312,10 +337,9 @@
   }
   .history-turn:first-child { margin-top: 0; }
 
-  /* Variante más compacta para modales con dos filas de cartas (Vencer: Héroes + Aliados). */
+  /* Variante reducida: en Vencer, la fila de Héroes una vez elegido uno (los Aliados siguen a
+     tamaño Destino y así caben las dos filas). */
   .card-size-stage-sm {
-    /* Vencer muestra dos filas (Héroes + Aliados): misma escala que Destino, reducida para que
-       quepan las dos a la vez. */
     height: calc(var(--fate-h) * 0.6) !important;
     width: auto !important;
     aspect-ratio: 2 / 3;

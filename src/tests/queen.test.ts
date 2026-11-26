@@ -302,10 +302,10 @@ describe('Efectúa el tiro', () => {
     s = setPhase(s, TurnPhase.ACTIVATE);
     s = setPower(s, q, 10);
 
-    // Los 4 Postigos colocados son Soldados Naipe base (Fuerza 3) → 12 de Fuerza total.
+    // Los 4 Postigos colocados son Soldados Naipe (Fuerza 2 o 3) → al menos 8 de Fuerza total.
     // Se fuerzan al FRENTE del mazo 5 cartas de coste 0 (buscadas en TODO el estado, no solo en
     // el mazo — el reparto inicial de mano es aleatorio y podría haber colocado alguna ahí) para
-    // garantizar un Precio total revelado de 0 < 12, sin depender del barajado aleatorio.
+    // garantizar un Precio total revelado de 0 < 8, sin depender del barajado aleatorio.
     const costZero = Object.keys(s.allCards)
       .filter(id => s.allCards[id]?.villainId === 'queen' && s.allCards[id]?.deck === 'VILLAIN'
         && (s.allCards[id]?.baseCost ?? 0) === 0)

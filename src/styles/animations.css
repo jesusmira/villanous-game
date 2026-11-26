@@ -327,4 +327,161 @@
   @media (prefers-reduced-motion: reduce) {
     .vanish-card { animation-duration: 1ms; }
   }
+
+  /* ── Efectúa el tiro: título con rebote (ShotRevealModal) ───────── */
+  /* Unos 10 s en total: la entrada (~1 s) y después rebotes que se repiten (~9 s). Las animaciones
+     repetidas no rellenan hacia atrás (fill-mode none): durante su retardo manda la de entrada. */
+  .shot-title { display: inline-block; }
+  /* Conseguido: aparece desde pequeño, rebota y luego sigue latiendo con destello dorado. */
+  .shot-title--win {
+    animation: shot-win-bounce 0.9s cubic-bezier(0.28, 0.84, 0.42, 1) 0.15s both,
+               shot-win-pulse 1.3s ease-in-out 1.05s 7,
+               shot-win-glow 1.3s ease-in-out 1.05s 7;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 10px rgba(255,215,120,0.35);
+  }
+  @keyframes shot-win-bounce {
+    0%   { opacity: 0; transform: scale(0.3); }
+    45%  { opacity: 1; transform: scale(1.18); }
+    65%  { transform: scale(0.92); }
+    80%  { transform: scale(1.06); }
+    92%  { transform: scale(0.98); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes shot-win-pulse {
+    0%, 100% { transform: scale(1); }
+    25%      { transform: scale(1.1) translateY(-6px); }
+    45%      { transform: scale(0.96); }
+    60%      { transform: scale(1.03); }
+    75%      { transform: scale(1); }
+  }
+  @keyframes shot-win-glow {
+    0%, 100% { text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 10px rgba(255,215,120,0.35); }
+    25%      { text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 30px rgba(255,215,120,0.95); }
+  }
+  /* Fallo: en rojo, cae desde arriba, rebota contra el suelo, tiembla y vuelve a botar y temblar. */
+  .shot-title--fail {
+    color: #ff5a4e;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 18px rgba(220,40,40,0.55);
+    animation: shot-fail-drop 0.85s cubic-bezier(0.55, 0, 0.45, 1) 0.15s both,
+               shot-fail-hop 1.5s ease-in-out 1s 6,
+               shot-fail-shake 1.5s ease-in-out 1s 6;
+  }
+  @keyframes shot-fail-drop {
+    0%   { opacity: 0; transform: translateY(-70px); }
+    40%  { opacity: 1; transform: translateY(0); }
+    55%  { transform: translateY(-18px); }
+    70%  { transform: translateY(0); }
+    82%  { transform: translateY(-6px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  /* Un bote corto al final de cada ciclo (el temblor va al principio). */
+  @keyframes shot-fail-hop {
+    0%, 45%, 100% { transform: translateY(0); }
+    60% { transform: translateY(-14px); }
+    75% { transform: translateY(0); }
+    85% { transform: translateY(-5px); }
+  }
+  @keyframes shot-fail-shake {
+    0%, 30%, 100% { translate: 0; }
+    6%  { translate: -7px; }
+    12% { translate: 6px; }
+    18% { translate: -4px; }
+    24% { translate: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shot-title--win, .shot-title--fail { animation-duration: 1ms; animation-delay: 0s; animation-iteration-count: 1; }
+  }
+
+  /* ── Ventana final (VictoryModal): avatar del ganador ──────────── */
+  /* ~10 s en total, como el título del tiro: entrada (~1 s) y luego un ciclo que se repite. Las
+     animaciones repetidas no rellenan hacia atrás, así que durante su retardo manda la entrada. */
+  .victory-avatar { position: relative; }
+  /* Derrota: el nombre del ganador (la IA) en rojo, como el resto de la ventana. */
+  .victory-title--lose {
+    color: #ff5a4e;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.9), 0 0 18px rgba(220,40,40,0.55);
+  }
+  .victory-avatar-ring {
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.7), 0 0 40px rgba(230,196,106,0.55), 0 10px 24px rgba(0,0,0,0.7);
+  }
+  /* Victoria: entra desde arriba con rebote elástico (el confeti sale en lo más alto) y sigue
+     dando saltitos con el anillo dorado encendiéndose. */
+  .victory-avatar--win {
+    animation: victory-win-enter 1s cubic-bezier(0.28, 0.84, 0.42, 1) both,
+               victory-win-hop 1.3s ease-in-out 1.1s 7;
+  }
+  .victory-avatar--win .victory-avatar-ring { animation: victory-win-glow 1.3s ease-in-out 1.1s 7; }
+  @keyframes victory-win-enter {
+    0%   { opacity: 0; transform: translateY(-60px) scale(0.4); }
+    40%  { opacity: 1; transform: translateY(0) scale(1.22); }
+    60%  { transform: scale(0.9); }
+    78%  { transform: scale(1.07); }
+    90%  { transform: scale(0.97); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes victory-win-hop {
+    0%, 100% { transform: translateY(0) scale(1); }
+    25%      { transform: translateY(-14px) scale(1.06); }
+    45%      { transform: translateY(0) scale(0.96, 1.04); }
+    60%      { transform: translateY(-4px) scale(1.01); }
+    75%      { transform: translateY(0) scale(1); }
+  }
+  @keyframes victory-win-glow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(0,0,0,0.7), 0 0 40px rgba(230,196,106,0.55), 0 10px 24px rgba(0,0,0,0.7); }
+    25%      { box-shadow: 0 0 0 2px rgba(255,220,130,0.9), 0 0 70px rgba(255,210,110,0.9), 0 10px 24px rgba(0,0,0,0.7); }
+  }
+  /* Derrota: anillo rojo, cae pesado, tiembla fuerte y lo rodean brasas rojas que suben. */
+  .victory-avatar--lose .victory-avatar-ring {
+    background: conic-gradient(from 210deg, #5a1610, #ff6b55, #8f2418, #ffa08f, #5a1610);
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.7), 0 0 40px rgba(220,50,40,0.6), 0 10px 24px rgba(0,0,0,0.7);
+    animation: victory-lose-glow 1.6s ease-in-out 1s 6;
+  }
+  .victory-avatar--lose {
+    animation: victory-lose-enter 0.8s cubic-bezier(0.55, 0, 0.45, 1) both,
+               victory-lose-shake 1.6s ease-in-out 0.9s 6;
+  }
+  @keyframes victory-lose-enter {
+    0%   { opacity: 0; transform: translateY(-70px); }
+    45%  { opacity: 1; transform: translateY(0); }
+    60%  { transform: translateY(-12px); }
+    75%  { transform: translateY(0); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  /* Temblor fuerte al principio de cada ciclo y quieto el resto. */
+  @keyframes victory-lose-shake {
+    0%, 32%, 100% { transform: translate(0, 0) rotate(0); }
+    4%  { transform: translate(-9px, 2px) rotate(-4deg); }
+    8%  { transform: translate(8px, -2px) rotate(4deg); }
+    12% { transform: translate(-7px, 1px) rotate(-3deg); }
+    16% { transform: translate(6px, -1px) rotate(3deg); }
+    20% { transform: translate(-4px, 0) rotate(-2deg); }
+    24% { transform: translate(3px, 0) rotate(1deg); }
+    28% { transform: translate(-1px, 0) rotate(0); }
+  }
+  @keyframes victory-lose-glow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(0,0,0,0.7), 0 0 40px rgba(220,50,40,0.6), 0 10px 24px rgba(0,0,0,0.7); }
+    12%      { box-shadow: 0 0 0 2px rgba(255,110,90,0.9), 0 0 70px rgba(230,50,35,0.9), 0 10px 24px rgba(0,0,0,0.7); }
+  }
+  .victory-ember {
+    position: absolute;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: #ff5a3c;
+    box-shadow: 0 0 10px #ff3b1f, 0 0 4px #ffb199;
+    opacity: 0;
+    pointer-events: none;
+    animation: victory-ember-rise 1.6s ease-out 6;
+  }
+  @keyframes victory-ember-rise {
+    0%   { opacity: 0;   transform: translateY(0) scale(1); }
+    15%  { opacity: 1; }
+    100% { opacity: 0;   transform: translateY(-38px) scale(0.3); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .victory-avatar--win, .victory-avatar--lose,
+    .victory-avatar--win .victory-avatar-ring, .victory-avatar--lose .victory-avatar-ring {
+      animation-duration: 1ms; animation-delay: 0s; animation-iteration-count: 1;
+    }
+    .victory-ember { display: none; }
+  }
 }

@@ -1558,14 +1558,17 @@ export function GameBoard({ state }: Props) {
       {isHumanTurn && state.trampaVanquish === currentPlayer.id && (
         <VanquishModal ap={ap} state={displayedState} playerId={currentPlayer.id} free />
       )}
-      {state.pendingAuroraHero && <AuroraModal state={state} />}
-      {state.pendingJaqueca    && <JaquecaModal state={state} />}
-      {state.pendingCondition  && <ConditionModal state={state} />}
+      {/* Las elecciones pendientes (Condición, Cuervo, Destino...) se muestran cuando termina la
+          repetición de las jugadas de la IA: el estado real ya va por delante y, si no, la ventana
+          salía mientras el tablero seguía enseñando lo que la IA hizo antes de provocarlas. */}
+      {!isReplaying && state.pendingAuroraHero && <AuroraModal state={state} />}
+      {!isReplaying && state.pendingJaqueca    && <JaquecaModal state={state} />}
+      {!isReplaying && state.pendingCondition  && <ConditionModal state={state} />}
       {/* Mientras un subpaso de la carta de Destino está abierto (elegir objetivo, o adónde
           moverlo con Mome Raths) el FateModal no se muestra: su pastilla de "elige ubicación"
           quedaba en la misma posición que la de "Ver cartas" del subpaso y la tapaba. Al cancelar
           el subpaso vuelve a montarse desde el principio (elegir carta). */}
-      {state.pendingFate && !pendingFateMoveDest
+      {!isReplaying && state.pendingFate && !pendingFateMoveDest
         && !(pendingAttachTarget && displayedState.allCards[pendingAttachTarget.cardId]?.deck === 'FATE') && (
         <FateModal
           state={state}
@@ -1574,13 +1577,13 @@ export function GameBoard({ state }: Props) {
           onFateSelect={setFateDragCardId}
         />
       )}
-      {state.pendingCuervo    && <CuervoModal state={state} />}
-      {state.pendingDemosles  && <DemoslesModal state={state} />}
-      {state.pendingWicketPick && <WicketPickModal state={state} />}
-      {state.pendingShrinkPick && <ShrinkPickModal state={state} />}
-      {state.pendingEnlargeTarget && <EnlargeTargetModal state={state} />}
-      {state.pendingShrinkSlotChoice && <ShrinkSlotModal state={state} />}
-      {state.pendingShotReveal && <ShotRevealModal state={state} />}
+      {!isReplaying && state.pendingCuervo    && <CuervoModal state={state} />}
+      {!isReplaying && state.pendingDemosles  && <DemoslesModal state={state} />}
+      {!isReplaying && state.pendingWicketPick && <WicketPickModal state={state} />}
+      {!isReplaying && state.pendingShrinkPick && <ShrinkPickModal state={state} />}
+      {!isReplaying && state.pendingEnlargeTarget && <EnlargeTargetModal state={state} />}
+      {!isReplaying && state.pendingShrinkSlotChoice && <ShrinkSlotModal state={state} />}
+      {!isReplaying && state.pendingShotReveal && <ShotRevealModal state={state} />}
       {historyOpen && <HistoryModal state={displayedState} onClose={() => setHistoryOpen(false)} />}
       {guide && (
         <VillainGuideModal

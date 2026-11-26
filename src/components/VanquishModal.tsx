@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActionType } from '../core/types';
 import type { GameState, PlayerId } from '../core/types';
 import { getEffectiveStrength } from '../core/engine/stateHelpers';
@@ -19,6 +19,10 @@ interface Props {
 export function VanquishModal({ ap, state, playerId, free = false }: Props) {
   const [selectedHeroId, setSelectedHeroId]   = useState<string | null>(null);
   const [selectedAllyIds, setSelectedAllyIds] = useState<string[]>([]);
+  // Las cartas van a tamaño Destino. Elegido el Héroe, su fila se reduce y los Aliados quedan
+  // grandes; aun así en pantallas bajas no cabe todo, así que se baja hasta el final del modal
+  // para que los Aliados y el botón Vencer queden a la vista.
+  const alliesRef = useRef<HTMLDivElement>(null);
   // El desvanecimiento de las cartas vencidas ya no ocurre aquí: se ve en el TABLERO, en su sitio
   // (ver "Cartas vencidas" en GameBoard). El modal se cierra al confirmar.
   const burning = false;
@@ -92,10 +96,18 @@ export function VanquishModal({ ap, state, playerId, free = false }: Props) {
             return (
               <div
                 key={c.instId}
-                onClick={() => !burning && (setSelectedHeroId(c.instId), setSelectedAllyIds([]))}
+                onClick={() => {
+                  if (burning) return;
+                  setSelectedHeroId(c.instId);
+                  setSelectedAllyIds([]);
+                  requestAnimationFrame(() => {
+                    const box = alliesRef.current?.closest('.modal-stage-content');
+                    box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+                  });
+                }}
                 className={`relative cursor-pointer ${isBurningCard ? 'burning-card' : `stage-pick ${selectedHeroId === c.instId ? 'is-chosen' : ''}`}`}
               >
-                <CardComponent card={c} state={state} selected={selectedHeroId === c.instId} sizeClassName="card-size-stage-sm" />
+                <CardComponent card={c} state={state} selected={selectedHeroId === c.instId} sizeClassName={selectedHeroId ? 'card-size-stage-sm' : 'card-size-stage'} />
               </div>
             );
           })}
@@ -103,7 +115,7 @@ export function VanquishModal({ ap, state, playerId, free = false }: Props) {
       </div>
 
       {selectedHeroId && (
-        <div className="modal-stage-section">
+        <div ref={alliesRef} className="modal-stage-section">
           <span className="modal-stage-label">Aliados para combatir</span>
           {alliesForHero.length === 0
             ? <p className="modal-stage-note">No hay Aliados disponibles en esta ubicación.</p>
@@ -121,7 +133,7 @@ export function VanquishModal({ ap, state, playerId, free = false }: Props) {
                         )}
                         className={`relative cursor-pointer ${isBurningCard ? 'burning-card' : `stage-pick ${sel ? 'is-chosen' : ''}`}`}
                       >
-                        <CardComponent card={c} state={state} selected={sel} sizeClassName="card-size-stage-sm" />
+                        <CardComponent card={c} state={state} selected={sel} sizeClassName="card-size-stage" />
                               </div>
                       {isAdj && !burning && (
                         <span className="absolute -top-2 -right-2 z-70 stage-badge">Adyacente</span>
