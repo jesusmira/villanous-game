@@ -58,7 +58,7 @@ function findAndPlayRobinHood(
     id => state.allCards[id]?.defId === CardDefId.JHON_ROBIN_HOOD,
   );
   if (heroId) {
-    const newDeck = shuffle(player.fateDeckInstIds.filter(id => id !== heroId));
+    const newDeck = shuffle(player.fateDeckInstIds.filter(id => id !== heroId), { seed: state.rngSeed, key: `destino:${playerId}` });
     let s = updatePlayer(state, playerId, { fateDeckInstIds: newDeck });
     const dest = getPlayer(s, playerId).locationStates[targetLocId];
     s = updateLocationState(s, playerId, targetLocId, {
@@ -138,7 +138,7 @@ export function onHeroDiscarded(
   if (hero?.defId !== CardDefId.JHON_TOBY) return state;
   const player = getPlayer(state, playerId);
   const newDiscard = player.fateDiscardInstIds.filter(id => id !== heroInstId);
-  const newDeck = shuffle([...player.fateDeckInstIds, heroInstId]);
+  const newDeck = shuffle([...player.fateDeckInstIds, heroInstId], { seed: state.rngSeed, key: `destino:${playerId}` });
   const s = updatePlayer(state, playerId, {
     fateDiscardInstIds: newDiscard,
     fateDeckInstIds: newDeck,

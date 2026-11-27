@@ -1,4 +1,3 @@
-import { TurnPhase } from '../../types';
 import type { VillainPlugin, GameState, PlayerId, PlayerState } from '../../types';
 import { getPlayer } from '../../engine/stateHelpers';
 import { effects } from './effects';
@@ -7,9 +6,10 @@ import { conditionHandlers, onVanquish, onHeroDiscarded } from './resolvers';
 import { intentions, deadCards, structuralThreats, aiWeights } from './intentions';
 
 // ── Win condition ─────────────────────────────────────────────────────────────
+/** "Empieza tu turno con al menos 20 Monedas de Poder": el momento lo controla winsAtTurnStart
+ *  (antes se aproximaba con "fase Mover de su turno", que también daba la victoria si el Sheriff
+ *  le llevaba a 20 antes de mover el peón, ya empezado el turno). */
 function checkWinCondition(state: GameState, playerId: PlayerId): boolean {
-  if (state.turnPhase !== TurnPhase.MOVE) return false;
-  if (state.players[state.currentPlayerIndex].id !== playerId) return false;
   return getPlayer(state, playerId).power >= 20;
 }
 
@@ -23,6 +23,7 @@ export const jhonPlugin: VillainPlugin = {
   name: 'Príncipe Juan',
   color: '#e8c84a',
   description: 'Empieza tu turno con al menos 20 Monedas de Poder.',
+  winsAtTurnStart: true,
   startingPower: 0,
   startingLocationId: JhonLocationId.BOSQUE,
   handSize: 4,

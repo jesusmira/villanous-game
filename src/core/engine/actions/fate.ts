@@ -47,7 +47,7 @@ export function startFate(
   // que quedan con la pila de descartes, se baraja todo y se revela el número completo: así la
   // acción Destino nunca ofrece una sola carta mientras haya descartes con los que completarla.
   if (targetPlayer.fateDeckInstIds.length < revealCount && targetPlayer.fateDiscardInstIds.length > 0) {
-    const reshuffled = shuffle([...targetPlayer.fateDeckInstIds, ...targetPlayer.fateDiscardInstIds]);
+    const reshuffled = shuffle([...targetPlayer.fateDeckInstIds, ...targetPlayer.fateDiscardInstIds], { seed: s.rngSeed, key: `destino:${targetPlayer.id}` });
     s = updatePlayer(s, targetPlayer.id, { fateDeckInstIds: reshuffled, fateDiscardInstIds: [] });
     s = addLog(s, 'Mazo de Destino barajado.');
   }
@@ -110,7 +110,7 @@ export function resolveFate(
       s = updatePlayer(s, targetPlayer.id, {
         fateDiscardInstIds: [...getPlayer(s, targetPlayer.id).fateDiscardInstIds, chosenInstId],
       });
-      return addLog(s, `${card.name} no puede jugarse aquí (ubicación bloqueada).`);
+      return addLog(s, `${card.name} no puede jugarse en ${locName(targetLocationId)}: allí no se pueden jugar Héroes. Se descarta.`);
     }
 
     const minStrReq = targetLocCheck.villainCardInstIds.reduce((max, cId) => {
@@ -124,7 +124,7 @@ export function resolveFate(
       s = updatePlayer(s, targetPlayer.id, {
         fateDiscardInstIds: [...getPlayer(s, targetPlayer.id).fateDiscardInstIds, chosenInstId],
       });
-      return addLog(s, `${card.name} no puede jugarse aquí (requiere Fuerza ≥ ${minStrReq}).`);
+      return addLog(s, `${card.name} no puede jugarse en ${locName(targetLocationId)}: hace falta Fuerza ${minStrReq} o más. Se descarta.`);
     }
 
     s = placeHeroInKingdom(s, chosenInstId, targetPlayer.id, targetLocationId, actingPlayerId);
@@ -177,7 +177,7 @@ export function resolveAuroraHero(state: GameState, targetLocationId: LocationId
     s = updatePlayer(s, targetPlayerId, {
       fateDiscardInstIds: [...getPlayer(s, targetPlayerId).fateDiscardInstIds, heroInstId],
     });
-    return addLog(s, `${hero.name} no puede jugarse aquí (ubicación bloqueada).`);
+    return addLog(s, `${hero.name} no puede jugarse en ${locName(targetLocationId)}: allí no se pueden jugar Héroes. Se descarta.`);
   }
 
   // Selva: hero needs minimum strength
@@ -192,7 +192,7 @@ export function resolveAuroraHero(state: GameState, targetLocationId: LocationId
     s = updatePlayer(s, targetPlayerId, {
       fateDiscardInstIds: [...getPlayer(s, targetPlayerId).fateDiscardInstIds, heroInstId],
     });
-    return addLog(s, `${hero.name} no puede jugarse aquí (requiere Fuerza ≥ ${minStrReq}).`);
+    return addLog(s, `${hero.name} no puede jugarse en ${locName(targetLocationId)}: hace falta Fuerza ${minStrReq} o más. Se descarta.`);
   }
 
   s = placeHeroInKingdom(s, heroInstId, targetPlayerId, targetLocationId, pending.actingPlayerId);

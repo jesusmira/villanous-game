@@ -5,7 +5,7 @@ import {
   discardCardFromKingdom, moveAttachedItems, addLog,
 } from '../../engine/stateHelpers';
 import { runEffects } from '../../engine/EffectEngine';
-import { shuffle } from '../../utils/shuffle';
+import { shuffle, randomInt } from '../../utils/shuffle';
 import { CardDefId } from '../effectIds';
 import { locations, HookLocationId, HookObjectiveStep } from './cards';
 import { pickStarkeyHeroTarget } from './aiHelpers';
@@ -248,7 +248,7 @@ export const effects: EffectDef[] = [
         power: getPlayer(state, ctx.actingPlayerId).power + 2,
       });
       if (getPlayer(s, ctx.actingPlayerId).fateDeckInstIds.length === 0) {
-        const reshuffled = shuffle([...getPlayer(s, ctx.actingPlayerId).fateDiscardInstIds]);
+        const reshuffled = shuffle([...getPlayer(s, ctx.actingPlayerId).fateDiscardInstIds], { seed: s.rngSeed, key: `destino:${ctx.actingPlayerId}` });
         s = updatePlayer(s, ctx.actingPlayerId, { fateDeckInstIds: reshuffled, fateDiscardInstIds: [] });
         s = addLog(s, 'Rival Digno: mazo de Destino barajado.');
       }
@@ -256,7 +256,7 @@ export const effects: EffectDef[] = [
       // up is not always the same one across games.
       let deck = getPlayer(s, ctx.actingPlayerId).fateDeckInstIds;
       if (deck.length > 3) {
-        const cut = 1 + Math.floor(Math.random() * (deck.length - 1));
+        const cut = 1 + randomInt(deck.length - 1, { seed: s.rngSeed, key: `corte-destino:${ctx.actingPlayerId}` }, deck.join(','));
         deck = [...deck.slice(cut), ...deck.slice(0, cut)];
         s = updatePlayer(s, ctx.actingPlayerId, { fateDeckInstIds: deck });
       }
@@ -288,7 +288,7 @@ export const effects: EffectDef[] = [
     execute: (state, ctx) => {
       let s = state;
       if (getPlayer(s, ctx.actingPlayerId).fateDeckInstIds.length === 0) {
-        const reshuffled = shuffle([...getPlayer(s, ctx.actingPlayerId).fateDiscardInstIds]);
+        const reshuffled = shuffle([...getPlayer(s, ctx.actingPlayerId).fateDiscardInstIds], { seed: s.rngSeed, key: `destino:${ctx.actingPlayerId}` });
         s = updatePlayer(s, ctx.actingPlayerId, { fateDeckInstIds: reshuffled, fateDiscardInstIds: [] });
         s = addLog(s, 'Démosles un susto: mazo de Destino barajado.');
       }

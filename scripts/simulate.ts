@@ -176,11 +176,12 @@ function dumpPlayer(s: GameState, idx: number): string[] {
   return lines;
 }
 
-function playGame(v1: VillainId, v2: VillainId, startingPlayerIndex: 0 | 1): GameResult {
+function playGame(v1: VillainId, v2: VillainId, startingPlayerIndex: 0 | 1, seed: number | undefined): GameResult {
   let s = createInitialState({
     player1: { villainId: v1, isAI: true, name: `IA-${v1}` },
     player2: { villainId: v2, isAI: true, name: `IA-${v2}` },
     startingPlayerIndex,
+    seed,
   });
 
   const villainOf = new Map(s.players.map(p => [p.id, p.villainId]));
@@ -212,7 +213,9 @@ function runMatchup(v1: VillainId, v2: VillainId, games: number): void {
   let sampleStalled: GameResult | null = null;
 
   for (let i = 0; i < games; i++) {
-    const r = playGame(v1, v2, (i % 2) as 0 | 1);
+    // Partida i: siempre la misma semilla → mismos repartos y barajados en cada ejecución, así dos
+    // versiones de la IA se comparan sobre exactamente las mismas partidas (ver utils/shuffle.ts).
+    const r = playGame(v1, v2, (i % 2) as 0 | 1, BASE_SEED === undefined ? undefined : BASE_SEED + i);
     if (r.winner) {
       wins[r.winner]++;
       roundsList.push(r.rounds);
@@ -238,14 +241,23 @@ function runMatchup(v1: VillainId, v2: VillainId, games: number): void {
   }
 }
 
-const games = Number(process.argv[2]) || 6;
-const only = process.argv.length >= 5
-  ? [[process.argv[3] as VillainId, process.argv[4] as VillainId]] as const
+// Uso: npx tsx scripts/simulate.ts [N] [villano1 villano2] [--seed S | --random]
+//   --seed S   semilla base (por defecto 1): la partida i usa S + i. Repetible y comparable.
+//   --random   sin semilla, azar distinto en cada ejecución (como antes).
+const flagIdx = (f: string) => process.argv.indexOf(f);
+const BASE_SEED: number | undefined = flagIdx('--random') >= 0
+  ? undefined
+  : flagIdx('--seed') >= 0 ? Number(process.argv[flagIdx('--seed') + 1]) : 1;
+const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--seed');
+const games = Number(positional[0]) || 6;
+const only = positional.length >= 3
+  ? [[positional[1] as VillainId, positional[2] as VillainId]] as const
   : ([
       ['hook', 'maleficent'], ['hook', 'jhon'], ['maleficent', 'jhon'],
       ['queen', 'hook'], ['queen', 'maleficent'], ['queen', 'jhon'],
     ] as const); // los 6 emparejamientos posibles entre los 4 villanos — antes faltaba la Reina
 
+console.log(BASE_SEED === undefined ? 'Azar: sin semilla (--random)' : `Azar: semilla base ${BASE_SEED}`);
 const t0 = Date.now();
 for (const [a, b] of only) runMatchup(a, b, games);
 console.log(`\nTiempo total: ${((Date.now() - t0) / 1000).toFixed(1)}s`);

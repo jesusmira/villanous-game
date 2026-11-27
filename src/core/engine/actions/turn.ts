@@ -51,8 +51,8 @@ export function activateRaven(
   s = moveAttachedItems(s, ravenInstId, targetLocationId);
   s = updatePlayer(s, playerId, { ravenUsedThisTurn: true });
   // Disparar el efecto ACTIVATED → abre pendingCuervo para elegir acción.
+  // El propio efecto (mal_raven_activate) ya anota "El Cuervo se mueve a …": no repetirlo aquí.
   s = runEffects(s, ravenInstId, 'ACTIVATED', { actingPlayerId: playerId, cardInstId: ravenInstId, targetLocationId });
-  s = addLog(s, `El Cuervo vuela a ${locName(targetLocationId)}.`);
   return s;
 }
 
@@ -111,7 +111,7 @@ export function drawCards(state: GameState, playerId: PlayerId): GameState {
   let deck = [...getPlayer(s, playerId).villainDeckInstIds];
 
   if (deck.length < needed) {
-    const reshuffled = shuffle([...getPlayer(s, playerId).villainDiscardInstIds]);
+    const reshuffled = shuffle([...getPlayer(s, playerId).villainDiscardInstIds], { seed: s.rngSeed, key: `villano:${playerId}` });
     deck = [...deck, ...reshuffled];
     s = updatePlayer(s, playerId, { villainDiscardInstIds: [] });
     s = addLog(s, `${player.name} baraja su pila de descartes.`);
@@ -158,7 +158,7 @@ export function endTurn(state: GameState): GameState {
   // Resetear flags del Cuervo y el Sheriff para el nuevo turno.
   s = updatePlayer(s, s.players[nextIndex].id, { ravenUsedThisTurn: false, sherifUsedThisTurn: false });
   s = addLog(s, `--- Turno de ${s.players[nextIndex].name} ---`);
-  s = checkWin(s);
+  s = checkWin(s, true); // objetivos "Empieza tu turno con…" (winsAtTurnStart)
   const nextPlayer = s.players[nextIndex];
   for (const locState of Object.values(nextPlayer.locationStates)) {
     for (const cId of [...locState.villainCardInstIds, ...locState.heroCardInstIds]) {

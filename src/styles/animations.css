@@ -309,6 +309,18 @@
     animation: vanish-burn 1.1s ease-in both;
   }
   .card-size-fill { width: 100% !important; height: 100% !important; }
+  /* Héroe de Destino que no podía jugarse ahí (Selva sin Fuerza 4+, Fuego Verde): primero cae en la
+     ubicación, como si se colocara, y enseguida arde (GameBoard, items con rejected). */
+  .vanish-card.is-rejected {
+    animation: rejected-land 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.2) both,
+               vanish-burn 1.1s ease-in 0.55s both;
+  }
+  /* Sus brasas esperan a que arda la carta (el retardo va en línea): ocultas hasta entonces. */
+  .vanish-card.is-rejected .vanish-ember { opacity: 0; animation-fill-mode: forwards; }
+  @keyframes rejected-land {
+    0%   { opacity: 0; transform: translateY(-40px) scale(1.12); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
   @keyframes vanish-burn {
     0%   { filter: brightness(1)   saturate(1);                      opacity: 1;   transform: scale(1)    translateY(0); }
     15%  { filter: brightness(2.5) saturate(4)   hue-rotate(-15deg); opacity: 1;   transform: scale(1.06) translateY(-4px); }

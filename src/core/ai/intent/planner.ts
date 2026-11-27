@@ -571,10 +571,13 @@ export function planTurn(
     const result = runActivateSequence(s, playerId, chosen, profile, record);
     s = result.finalState;
     turnScoreAchieved = result.scoreSum;
-    if (s.turnPhase === TurnPhase.ACTIVATE) s = endActivatePhase(s);
+    // Si la IA acaba de ganar, el turno termina ahí: antes seguía (fin de acciones, robar y paso
+    // de turno), y la "Jugada final" de la ventana de victoria —las líneas tras el último cambio
+    // de turno— solo enseñaba "¡IA ha ganado!" en vez de la jugada ganadora.
+    if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) s = endActivatePhase(s);
   }
 
-  if (s.turnPhase === TurnPhase.DRAW) { s = drawCards(s, playerId); record.steps.push(s); }
+  if (s.turnPhase === TurnPhase.DRAW && !s.winner) { s = drawCards(s, playerId); record.steps.push(s); }
 
   const audit: TurnAudit = {
     playerId,

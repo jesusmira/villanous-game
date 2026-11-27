@@ -36,7 +36,7 @@ function handleMalicia(s: GameState, reactingPlayerId: PlayerId, ctx: ConditionC
 function handleTirania(s: GameState, reactingPlayerId: PlayerId, ctx: ConditionCtx): GameState {
   let deck = [...getPlayer(s, reactingPlayerId).villainDeckInstIds];
   if (deck.length < 3) {
-    const reshuffled = shuffle([...getPlayer(s, reactingPlayerId).villainDiscardInstIds]);
+    const reshuffled = shuffle([...getPlayer(s, reactingPlayerId).villainDiscardInstIds], { seed: s.rngSeed, key: `villano:${reactingPlayerId}` });
     deck = [...deck, ...reshuffled];
     s = updatePlayer(s, reactingPlayerId, { villainDiscardInstIds: [] });
   }
@@ -61,7 +61,7 @@ function handleObsesion(s: GameState, reactingPlayerId: PlayerId, ctx: Condition
   let fateDeck = [...getPlayer(s, reactingPlayerId).fateDeckInstIds];
   let fateDiscard = [...getPlayer(s, reactingPlayerId).fateDiscardInstIds];
   if (fateDeck.length === 0 && fateDiscard.length > 0) {
-    fateDeck = shuffle(fateDiscard);
+    fateDeck = shuffle(fateDiscard, { seed: s.rngSeed, key: `destino:${reactingPlayerId}` });
     fateDiscard = [];
   }
   let foundHeroId: CardInstId | null = null;

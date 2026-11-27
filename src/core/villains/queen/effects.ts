@@ -81,7 +81,7 @@ export const effects: EffectDef[] = [
       for (let i = 0; i < 5; i++) {
         if (deck.length === 0) {
           if (discard.length === 0) break;
-          deck = shuffle(discard);
+          deck = shuffle(discard, { seed: state.rngSeed, key: `villano:${playerId}` });
           discard = [];
         }
         revealed.push(deck.shift()!);
@@ -428,7 +428,7 @@ export const effects: EffectDef[] = [
         aliciaFoundId = owner.fateDeckInstIds.find(id => state.allCards[id]?.defId === 'queen_f_alicia');
         if (aliciaFoundId) {
           s = updatePlayer(s, card.ownerId, {
-            fateDeckInstIds: shuffle(owner.fateDeckInstIds.filter(id => id !== aliciaFoundId)),
+            fateDeckInstIds: shuffle(owner.fateDeckInstIds.filter(id => id !== aliciaFoundId), { seed: s.rngSeed, key: `destino:${card.ownerId}` }),
           });
         }
       }

@@ -52,9 +52,11 @@ export function createInitialState(options: GameSetupOptions): GameState {
   function split(instIds: string[], plugin: ReturnType<typeof getPlugin>, ownerId: PlayerId) {
     const villain = shuffle(
       instIds.filter(id => allCards[id].deck === CardDeck.VILLAIN && allCards[id].ownerId === ownerId),
+      { seed: options.seed, key: `inicio-villano:${ownerId}` },
     );
     const fate = shuffle(
       instIds.filter(id => allCards[id].deck === CardDeck.FATE && allCards[id].ownerId === ownerId),
+      { seed: options.seed, key: `inicio-destino:${ownerId}` },
     );
     const hand = villain.splice(0, plugin.handSize);
     return { villain, fate, hand };
@@ -115,6 +117,7 @@ export function createInitialState(options: GameSetupOptions): GameState {
   const starter = startingPlayerIndex === 0 ? player1 : player2;
 
   return {
+    ...(options.seed !== undefined ? { rngSeed: options.seed } : {}),
     players: [player1, player2],
     currentPlayerIndex: startingPlayerIndex,
     turnPhase: TurnPhase.MOVE,

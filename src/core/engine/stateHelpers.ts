@@ -329,9 +329,18 @@ export function findCardInFateDeck(
   return player.fateDiscardInstIds.find(id => state.allCards[id]?.defId === defId);
 }
 
-export function checkWin(state: GameState): GameState {
+/**
+ * Comprueba si alguien ha ganado. Se llama tras cada acción; `atTurnStart` solo lo pasa endTurn,
+ * justo cuando empieza el turno del siguiente jugador. Los villanos con `winsAtTurnStart` (objetivo
+ * "Empieza tu turno con…") solo pueden ganar ahí, y solo el jugador cuyo turno empieza.
+ */
+export function checkWin(state: GameState, atTurnStart = false): GameState {
+  // Ya hay ganador: no volver a anunciarlo (se llama tras cada acción y repetía el mensaje).
+  if (state.winner) return state;
+  const currentId = state.players[state.currentPlayerIndex]?.id;
   for (const player of state.players) {
     const plugin = getPlugin(player.villainId);
+    if (plugin.winsAtTurnStart && !(atTurnStart && player.id === currentId)) continue;
     if (plugin.checkWinCondition(state, player.id)) {
       return addLog({ ...state, winner: player.id }, `¡${player.name} ha ganado!`);
     }

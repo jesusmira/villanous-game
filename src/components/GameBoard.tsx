@@ -246,7 +246,9 @@ export function GameBoard({ state }: Props) {
   const [alertLocKeys, setAlertLocKeys] = useState<Record<string, number>>({});
   // Cartas vencidas: se desvanecen en brasas EN SU SITIO del tablero (copias fijas sobre su
   // último rectángulo), en lugar de dentro del modal de Vencer.
-  const [vanishing, setVanishing] = useState<{ key: number; items: { card: CardInst; rect: DOMRect }[] } | null>(null);
+  // `rejected`: Héroe de Destino que no podía jugarse donde se soltó (Selva sin Fuerza 4+, Fuego
+  // Verde): no llegó a estar en el tablero, así que la copia aparece en la ubicación y arde allí.
+  const [vanishing, setVanishing] = useState<{ key: number; items: { card: CardInst; rect: DOMRect; rejected?: boolean }[] } | null>(null);
   // Efecto de Destino recién jugado (no se queda en el tablero): se muestra en el centro y arde.
   const [burnCard, setBurnCard] = useState<{ key: number; card: CardInst } | null>(null);
   // Silencio (persistente, compartido con lib/sound): para el botón de la barra.
@@ -280,7 +282,7 @@ export function GameBoard({ state }: Props) {
           displayedState.winner && !prev.winner
             // Gana la IA → derrota; gana una persona → victoria.
             ? (displayedState.players.find(p => p.id === displayedState.winner)?.isAI ? 'defeat' : 'victory')
-        : has(/ derrota a | vence a /)              ? 'vanquish'
+        : has(/ derrota a | vence a | no puede jugarse en | derrotad[oa](\/a)?[ .]/) ? 'vanquish'
         : has(/ha sido desbloquead/)                ? 'unlock'
         : lines.some(l => conditionNames.some(n => l.endsWith(` juega ${n}.`))) ? 'condition'
         : fatePlaced                                ? 'fatePlace'
@@ -489,7 +491,10 @@ export function GameBoard({ state }: Props) {
     }
     const prevBoard = prevBoardRef.current;
     const prevRects = boardRectsRef.current;
-    if (prevBoard) {
+    // Historial más corto que antes = otra partida (no la continuación de esta): no animar nada,
+    // o los Héroes de la partida anterior "desaparecerían" del tablero y arderían todos a la vez.
+    const sameGame = displayedState.log.length >= prevLogLenRef.current;
+    if (prevBoard && sameGame) {
       const actor = displayedState.players[displayedState.currentPlayerIndex];
       const startAnim = () => { cardAnimRef.current += 1; return () => { cardAnimRef.current -= 1; }; };
       const elOf = (id: string) => document.querySelector<HTMLElement>(`[data-player-board] [data-inspect-id="${id}"]`);
@@ -517,16 +522,41 @@ export function GameBoard({ state }: Props) {
       }
 
       const newLines = displayedState.log.slice(prevLogLenRef.current);
-      if (newLines.some(l => / derrota a | vence a /.test(l))) {
-        const items = [...prevBoard.keys()]
-          .filter(id => !board.has(id) && prevRects.has(id) && displayedState.allCards[id])
-          .map(id => ({ card: displayedState.allCards[id], rect: prevRects.get(id)! }));
-        if (items.length > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          cardAnimRef.current += 1;
-          // Al siguiente fotograma (no dentro del propio efecto de diseño): las posiciones ya
-          // están guardadas en `items`.
-          requestAnimationFrame(() => setVanishing(v => ({ key: (v?.key ?? 0) + 1, items })));
+      const items: { card: CardInst; rect: DOMRect; rejected?: boolean }[] = [];
+      // Toda carta que sale del tablero arde en su sitio. Una carta solo sale del tablero al ser
+      // derrotada o descartada (al moverse sigue en él): Vencer, Héroes eliminados por efecto
+      // (Malicia, ¡Que le corten la cabeza!, Intimidación…), Maldiciones y Aliados que quitan los
+      // Héroes de Destino (Fauna, Príncipe Felipe, Una vez en sueños), la Selva al jugarse un Héroe
+      // allí, el Fuego Verde al llegar Maléfica… Antes muchas de estas solo desaparecían.
+      items.push(...[...prevBoard.keys()]
+        .filter(id => !board.has(id) && prevRects.has(id) && displayedState.allCards[id])
+        .map(id => ({ card: displayedState.allCards[id], rect: prevRects.get(id)! })));
+      // Héroe de Destino soltado donde no podía jugarse ("X no puede jugarse en <ubicación>: …"):
+      // el motor lo descarta sin llegar a ponerlo. Sin esto la carta simplemente desaparecía y
+      // parecía un fallo; ahora se ve llegar a esa ubicación y arder, con el motivo en el registro.
+      for (const line of newLines) {
+        const m = /^(.+) no puede jugarse en (.+?): /.exec(line);
+        if (!m) continue;
+        for (const owner of displayedState.players) {
+          // La última carta con ese nombre en su descarte de Destino es la que se acaba de descartar.
+          const hero = [...owner.fateDiscardInstIds].reverse().map(id => displayedState.allCards[id])
+            .find(c => c?.cardType === CardType.HERO && c.name === m[1]);
+          const loc = getPlugin(owner.villainId).locations.find(l => locName(l.id) === m[2]);
+          const tile = loc && document.querySelector<HTMLElement>(`[data-player-board="${owner.id}"] [data-loc-id="${loc.id}"]`);
+          if (!hero || !tile) continue;
+          // Donde se ven los Héroes en la ubicación: arriba y centrada, del tamaño de una carta
+          // del tablero (más o menos la mitad del alto de la ubicación).
+          const t = tile.getBoundingClientRect();
+          const h = t.height * 0.46;
+          const w = h * (2 / 3);
+          items.push({ card: hero, rect: new DOMRect(t.left + (t.width - w) / 2, t.top + t.height * 0.04, w, h), rejected: true });
         }
+      }
+      if (items.length > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        cardAnimRef.current += 1;
+        // Al siguiente fotograma (no dentro del propio efecto de diseño): las posiciones ya
+        // están guardadas en `items`.
+        requestAnimationFrame(() => setVanishing(v => ({ key: (v?.key ?? 0) + 1, items })));
       }
     }
     prevBoardRef.current = board;
@@ -1153,9 +1183,12 @@ export function GameBoard({ state }: Props) {
 
       {/* ── Cartas vencidas: se desvanecen en brasas en su sitio del tablero ── */}
       {vanishing && (
-        <div key={vanishing.key} className="vanish-layer" aria-hidden="true">
-          {vanishing.items.map(({ card, rect }, i) => (
-            <div key={card.instId} className="vanish-card"
+        // Claves con prefijo: estas capas son hermanas y sus contadores empiezan todos en 1. Con la
+        // misma clave (p. ej. brasas y aviso "contra ti" a la vez) React confundía cuál quitar y la
+        // capa de brasas se quedaba puesta.
+        <div key={`vanish-${vanishing.key}`} className="vanish-layer" aria-hidden="true">
+          {vanishing.items.map(({ card, rect, rejected }, i) => (
+            <div key={card.instId} className={`vanish-card${rejected ? ' is-rejected' : ''}`}
               style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
               onAnimationEnd={i === vanishing.items.length - 1 ? (e => {
                 if (e.animationName !== 'vanish-burn') return;
@@ -1164,7 +1197,7 @@ export function GameBoard({ state }: Props) {
               }) : undefined}>
               <CardComponent card={card} state={displayedState} sizeClassName="card-size-fill" />
               {Array.from({ length: 8 }, (_, k) => (
-                <span key={k} className="vanish-ember" style={{ left: `${10 + ((k * 37) % 80)}%`, top: `${20 + ((k * 53) % 60)}%`, animationDelay: `${(k % 4) * 0.08}s` }} />
+                <span key={k} className="vanish-ember" style={{ left: `${10 + ((k * 37) % 80)}%`, top: `${20 + ((k * 53) % 60)}%`, animationDelay: `${(rejected ? 0.6 : 0) + (k % 4) * 0.08}s` }} />
               ))}
             </div>
           ))}
@@ -1173,7 +1206,7 @@ export function GameBoard({ state }: Props) {
 
       {/* ── Efecto de Destino: aparece en el centro y arde ─────── */}
       {burnCard && (
-        <div key={burnCard.key} className="effect-burn-stage" aria-live="polite">
+        <div key={`burn-${burnCard.key}`} className="effect-burn-stage" aria-live="polite">
           <div className="effect-burn-card"
             onAnimationEnd={e => {
               if (e.animationName !== 'effect-burn') return;
@@ -1187,7 +1220,7 @@ export function GameBoard({ state }: Props) {
 
       {/* ── Aviso "contra ti" ───────────────────────────────── */}
       {kingdomAlert && (
-        <div key={kingdomAlert.key} className={`kingdom-alert ${isReplaying ? 'top-[94px]' : 'top-14'}`} role="status">
+        <div key={`alert-${kingdomAlert.key}`} className={`kingdom-alert ${isReplaying ? 'top-[94px]' : 'top-14'}`} role="status">
           {/* Toda la pastilla lleva a la (primera) ubicación afectada; cada etiqueta, a la suya. */}
           <button type="button" className="kingdom-alert-body" title="Ir a la ubicación"
             onClick={() => scrollToLocation(kingdomAlert.victimId, kingdomAlert.locIds[0])}>

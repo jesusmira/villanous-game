@@ -283,6 +283,8 @@ export interface PendingCondition {
 }
 
 export interface GameState {
+  /** Semilla del azar del motor; sin ella se usa Math.random (partidas normales). Ver utils/shuffle.ts. */
+  rngSeed?: number;
   players: PlayerState[];
   currentPlayerIndex: number;
   turnPhase: TurnPhase;
@@ -375,6 +377,13 @@ export interface VillainPlugin {
   startingLocationId: LocationId;
   handSize: number;
   checkWinCondition: (state: GameState, playerId: PlayerId) => boolean;
+  /**
+   * El objetivo es "Empieza tu turno con…" (Maléfica: una Maldición en cada ubicación; Príncipe
+   * Juan: 20 Monedas). Su `checkWinCondition` solo se evalúa en el cambio de turno, cuando empieza
+   * el turno de ese jugador (ver checkWin en stateHelpers.ts) — nunca a mitad de turno, así que el
+   * rival tiene su turno entero para impedirlo. Sin esta marca, se gana en cuanto se cumple.
+   */
+  winsAtTurnStart?: boolean;
   getWinProgress: (state: GameState, player: PlayerState) => string;
   conditionHandlers?: Record<string, ConditionHandler>;
   onVanquish?: (state: GameState, playerId: PlayerId, heroInstId: CardInstId, heroLocId: LocationId) => GameState;
@@ -410,4 +419,6 @@ export interface GameSetupOptions {
   player2: { villainId: VillainId; isAI: boolean; name: string };
   /** Índice del jugador que empieza (0 = J1, 1 = J2). Por defecto 0. El que NO empieza recibe el +1. */
   startingPlayerIndex?: 0 | 1;
+  /** Semilla del azar (solo el simulador): repite repartos y barajados. Ver utils/shuffle.ts. */
+  seed?: number;
 }

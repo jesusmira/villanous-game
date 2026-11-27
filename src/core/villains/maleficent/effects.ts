@@ -117,7 +117,7 @@ export const effects: EffectDef[] = [
       // Si el mazo está vacío pero hay descarte, barajar y recargar
       if (malfPlayer.fateDeckInstIds.length === 0 && malfPlayer.fateDiscardInstIds.length > 0) {
         s = updatePlayer(s, aurora.ownerId, {
-          fateDeckInstIds: shuffle(malfPlayer.fateDiscardInstIds),
+          fateDeckInstIds: shuffle(malfPlayer.fateDiscardInstIds, { seed: s.rngSeed, key: `destino:${aurora.ownerId}` }),
           fateDiscardInstIds: [],
         });
         s = addLog(s, 'Se barajea el descarte de Destino.');
