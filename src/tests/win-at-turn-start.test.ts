@@ -46,8 +46,9 @@ describe('Maléfica: "Empieza tu turno con una Maldición en cada ubicación"', 
   it('no gana si el rival le quita una Maldición durante su turno', () => {
     const base = makeState();
     const id = malId(base);
-    let { s, curses } = curseEverywhere(setCurrentPlayer(base, id), id);
-    s = endTurn(s);                 // turno del rival
+    const placed = curseEverywhere(setCurrentPlayer(base, id), id);
+    const { curses } = placed;
+    let s = endTurn(placed.s);      // turno del rival
     s = discardCardFromKingdom(s, curses[0]);
     s = endTurn(s);                 // vuelve Maléfica, con 3 de 4
     expect(s.winner).toBeNull();

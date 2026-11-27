@@ -25,6 +25,7 @@ import { DEFAULT_VILLAIN_WEIGHTS, weightForCategory } from './villainWeights';
 import { generateSlotCandidates, generatePayToDiscardCandidates, chooseCuervoAction } from './legalMoves';
 import { scoreAction } from './actionScoring';
 import { logTurnAudit } from './auditor';
+import { determinizations } from './determinize';
 import type {
   AuditedAction, IntentionDef, IntentionSummary, PressurePlacement, RiskBenefitSummary,
   ScoredAction, ScoredIntention, TurnAudit,
@@ -274,23 +275,41 @@ function generateAllScoredCandidates(
  */
 const COMBO_CONTINUATION_THRESHOLD = 15;
 
+interface RankedAction { cand: ScoredAction; total: number; continuation: number }
+
+/** Las mejores candidatas para la PRIMERA acción, cada una con su valor de secuencia (su propio
+ *  delta + la mejor continuación alcanzable después). Base de bestActivateRollout y de la
+ *  elección con información oculta (chooseActionUnderHiddenInfo). */
+function rankFirstActions(
+  state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined, depth: number,
+): { ranked: RankedAction[]; all: ScoredAction[] } {
+  const all = generateAllScoredCandidates(state, playerId, chosen, profile);
+  const ranked = all.slice(0, ACTIVATE_BREADTH).map(c => {
+    const resolved = autoResolveOwnPendings(c.resultState, playerId, chosen, profile);
+    const { val: continuation } = bestActivateRollout(resolved, playerId, chosen, profile, depth - 1);
+    return { cand: c, total: c.breakdown.total + continuation, continuation };
+  });
+  return { ranked, all };
+}
+
+/** Destino supera a la mejor hasta ahora también en empate (nunca cuesta Poder; un jugador real
+ *  se compromete antes de ver qué sale); el resto necesita superarla estrictamente. */
+function beatsBest(isFate: boolean, total: number, bestVal: number): boolean {
+  return isFate ? total > bestVal - 1e-9 : total > bestVal + 1e-9;
+}
+
 function bestActivateRollout(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined, depth: number,
 ): { next: ScoredAction | null; val: number; continuation: number } {
   if (depth === 0 || state.turnPhase !== TurnPhase.ACTIVATE || state.winner) return { next: null, val: 0, continuation: 0 };
-  const all = generateAllScoredCandidates(state, playerId, chosen, profile);
+  const { ranked, all } = rankFirstActions(state, playerId, chosen, profile, depth);
   if (all.length === 0) return { next: null, val: 0, continuation: 0 };
 
   let best: ScoredAction | null = null;
   let bestVal = 0; // "no hacer nada" vale 0 por construcción (puntuación por delta)
   let bestContinuation = 0;
-  for (const c of all.slice(0, ACTIVATE_BREADTH)) {
-    const resolved = autoResolveOwnPendings(c.resultState, playerId, chosen, profile);
-    const { val: continuation } = bestActivateRollout(resolved, playerId, chosen, profile, depth - 1);
-    const total = c.breakdown.total + continuation;
-    const isFate = c.kind === ActionType.FATE;
-    const beats = isFate ? total > bestVal - 1e-9 : total > bestVal + 1e-9;
-    if (beats) { bestVal = total; best = c; bestContinuation = continuation; }
+  for (const { cand: c, total, continuation } of ranked) {
+    if (beatsBest(c.kind === ActionType.FATE, total, bestVal)) { bestVal = total; best = c; bestContinuation = continuation; }
   }
 
   // Último recurso: si NADA puntúa positivo (turno que iba a quedar vacío) pero hay una casilla
@@ -311,7 +330,76 @@ function bestActivateRollout(
   return { next: best, val: bestVal, continuation: bestContinuation };
 }
 
-/** Ejecuta la fase ACTIVATE completa como secuencia; si se pasa `record`, audita cada paso. */
+// ─── Elección con información oculta (Fase 1) ─────────────────────────────────────
+
+/** Identidad de una jugada independiente del azar, para reconocer "la misma jugada" en las copias
+ *  barajadas y en la partida real. Destino se identifica solo por su casilla: decidir HACER
+ *  Destino no puede depender de qué cartas van a salir (se ven después de comprometerse). */
+function actionKey(c: ScoredAction): string {
+  return c.kind === ActionType.FATE ? `FATE:${c.slotIdx}` : `${c.kind}:${c.slotIdx ?? '-'}:${c.label}`;
+}
+
+/**
+ * Elige la siguiente acción de la fase ACTIVATE sin mirar la información oculta: valora cada
+ * jugada en varias copias con los mazos y la mano del rival barajados (ver determinize.ts), se
+ * queda con la de mejor media y la busca entre las candidatas de la partida REAL. Si es Destino,
+ * la resolución (qué carta y dónde) sí se elige con las cartas reales, que ya se han revelado.
+ */
+function chooseActionUnderHiddenInfo(
+  state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
+): { next: ScoredAction | null; val: number; continuation: number } {
+  const totals = new Map<string, { sum: number; contSum: number; n: number; isFate: boolean }>();
+  for (const copy of determinizations(state, playerId)) {
+    const { ranked } = rankFirstActions(copy, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+    // Dentro de una copia, una misma jugada puede tener varias variantes (p. ej. las distintas
+    // resoluciones de Destino): cuenta la mejor.
+    const bestPerKey = new Map<string, RankedAction>();
+    for (const r of ranked) {
+      const k = actionKey(r.cand);
+      if (!bestPerKey.has(k) || r.total > bestPerKey.get(k)!.total) bestPerKey.set(k, r);
+    }
+    for (const [k, r] of bestPerKey) {
+      const t = totals.get(k) ?? { sum: 0, contSum: 0, n: 0, isFate: r.cand.kind === ActionType.FATE };
+      t.sum += r.total; t.contSum += r.continuation; t.n++;
+      totals.set(k, t);
+    }
+  }
+
+  let bestKey: string | null = null;
+  let bestVal = 0;
+  let bestCont = 0;
+  for (const [k, t] of totals) {
+    const mean = t.sum / t.n;
+    if (beatsBest(t.isFate, mean, bestVal)) { bestKey = k; bestVal = mean; bestCont = t.contSum / t.n; }
+  }
+
+  // Nada puntúa positivo en ninguna copia: el último recurso de siempre (ciclar la mano con
+  // Descartar) no depende del azar, se decide sobre la partida real.
+  if (!bestKey) return bestActivateRollout(state, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+
+  // La jugada elegida, en la partida real. Si tiene varias variantes (Destino: qué carta revelada
+  // y dónde), se elige entre las MEJORES candidatas reales (las mismas ACTIVATE_BREADTH que
+  // valora siempre el rollout), con su secuencia completa: las cartas ya están a la vista.
+  // OJO: no comparar TODAS las variantes por su continuación. Se probó (2026-11-27) y, con copias
+  // idénticas a la partida, la IA jugaba distinto que antes y peor (Garfio-Maléfica: 29→50
+  // rondas): la continuación es una estimación con ruido y, entre muchas variantes, gana la que
+  // sale mejor por suerte. El preordenado por la puntuación inmediata es el que la evita.
+  const { ranked, all } = rankFirstActions(state, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+  // Mismo desempate que bestActivateRollout (en Destino, a igual valor gana la última).
+  let pick: RankedAction | null = null;
+  for (const r of ranked) {
+    if (actionKey(r.cand) !== bestKey) continue;
+    if (!pick || beatsBest(r.cand.kind === ActionType.FATE, r.total, pick.total)) pick = r;
+  }
+  if (pick) return { next: pick.cand, val: bestVal, continuation: bestCont };
+  const any = all.find(c => actionKey(c) === bestKey);
+  if (any) return { next: any, val: bestVal, continuation: bestCont };
+  return bestActivateRollout(state, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+}
+
+/** Ejecuta la fase ACTIVATE completa como secuencia; si se pasa `record`, audita cada paso.
+ *  Con `record` es la partida REAL (planTurn): la elección no mira la información oculta. Sin él
+ *  es una simulación interna, que ya corre sobre una copia barajada. */
 function runActivateSequence(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
   record?: PlanRecord,
@@ -327,7 +415,9 @@ function runActivateSequence(
       const avail = getAvailableSlotIndices(s, playerId, pl.pawnLocationId);
       console.error(`[TRACE] pawn=${pl.pawnLocationId} avail=${JSON.stringify(avail)} immediate=${immediate!.length} top=${immediate!.slice(0,3).map(c=>`${c.label}:${c.breakdown.total.toFixed(1)}`).join(',')}`);
     }
-    const { next, continuation } = bestActivateRollout(s, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+    const { next, continuation } = record
+      ? chooseActionUnderHiddenInfo(s, playerId, chosen, profile)
+      : bestActivateRollout(s, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
     if (!next) break;
     s = autoResolveOwnPendings(next.resultState, playerId, chosen, profile);
     scoreSum += next.breakdown.total;
@@ -474,10 +564,13 @@ function pickMoveDestination(
   // no está calibrado para pesar en la elección de destino en NINGÚN punto del flujo — ni como
   // preordenado ni como desempate — mientras siga siendo una fórmula ad hoc no validada contra el
   // rollout real; solo es fiable como explicación posterior (auditor), no como señal de decisión.
+  // Información oculta (Fase 1): cada destino se valora en varias copias con los mazos y la mano
+  // del rival barajados, y se usa la media. El coste de llegada no depende del azar.
+  const copies = determinizations(state, playerId);
   const hinted = dests
     .map(d => {
       const moved = movePawn(state, playerId, d.id);
-      const { val } = bestActivateRollout(moved, playerId, chosen, profile, 1);
+      const { val } = bestActivateRollout(movePawn(copies[0], playerId, d.id), playerId, chosen, profile, 1);
       const arrivalCost = arrivalProgressCost(state, moved, playerId, chosen, profile);
       return { id: d.id, hint: val + arrivalCost };
     })
@@ -487,8 +580,15 @@ function pickMoveDestination(
   const opponent = state.players.find(p => p.id !== playerId);
   const evaluated = hinted.map(({ id }) => {
     const arrivalCost = arrivalProgressCost(state, movePawn(state, playerId, id), playerId, chosen, profile);
-    const { finalState, scoreSum, actionsCount } = simulateTurnAtDest(state, playerId, id, chosen, profile);
-    const threat = opponent ? estimateOpponentThreat(finalState, opponent.id, profile) : 0;
+    let scoreSum = 0;
+    let threat = 0;
+    let actionsCount = 0;
+    for (const copy of copies) {
+      const sim = simulateTurnAtDest(copy, playerId, id, chosen, profile);
+      scoreSum += sim.scoreSum / copies.length;
+      threat += (opponent ? estimateOpponentThreat(sim.finalState, opponent.id, profile) : 0) / copies.length;
+      actionsCount = Math.max(actionsCount, sim.actionsCount);
+    }
     // "Hizo algo" cuenta CUALQUIER acción real tomada (incluida Descartar para ciclar la mano,
     // que no consume una ranura de `usedActionSlotIndices` por ser una acción libre) — antes solo
     // se miraba `usedActionSlotIndices`, así que un destino cuya única acción viable era

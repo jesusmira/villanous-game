@@ -9,8 +9,10 @@
 import { createInitialState } from '../src/core/engine/GameEngine';
 import { runAIStep } from '../src/core/ai/runAIStep';
 import { getWinProgress } from '../src/core/ai/intent/context';
-import { CardType } from '../src/core/types';
-import type { GameState, VillainId } from '../src/core/types';
+import { CardType, EffectTrigger } from '../src/core/types';
+import type { CardInst, GameState, PlayerState, VillainId } from '../src/core/types';
+import { getEffectDef, getPlugin } from '../src/core/villains/registry';
+import { EffectId } from '../src/core/villains/effectIds';
 import type { TurnAudit } from '../src/core/ai/intent/types';
 
 const MAX_AI_STEPS = 300; // ~150 rondas; si nadie ha ganado, la partida está estancada
@@ -27,6 +29,88 @@ const progressRegressions = new Map<VillainId, number>();
 const ruleErrorCounts = new Map<string, number>();
 const scoreGaps = new Map<VillainId, { sum: number; n: number }>();
 const ignoredBeatsChosen = new Map<VillainId, { count: number; examples: string[] }>();
+
+// ─── Indicadores de la Fase 0 del plan de IA nueva ──────────────────────────────
+// Cartas motor: rinden en turnos futuros (habilidad ACTIVAR, casilla de acción extra, Sheriff).
+// Los Soldados Naipe tienen ACTIVAR pero es su conversión a Postigo (parte del objetivo), no un
+// motor: se excluyen para no ensuciar el informe.
+const NOT_MOTOR_EFFECTS = new Set(['queen_soldado_toggle']);
+function isMotorCard(card: CardInst): boolean {
+  if (card.deck !== 'VILLAIN') return false;
+  if (card.effectIds.some(id => NOT_MOTOR_EFFECTS.has(id))) return false;
+  if (card.grantsActionSlot) return true;
+  if (card.effectIds.includes(EffectId.JHON_SHERIF)) return true;
+  return card.effectIds.some(id => getEffectDef(id)?.trigger === EffectTrigger.ACTIVATED);
+}
+/** ¿Se usó la carta motor (ya en mesa) en este turno? Por el registro del turno. Las que dan una
+ *  casilla extra no se pueden distinguir de las casillas de la ubicación: null = no medible. */
+function motorUsed(card: CardInst, turnLines: string[]): boolean | null {
+  if (card.grantsActionSlot) return null;
+  if (card.effectIds.includes('mal_raven_activate')) return turnLines.some(l => l.startsWith('El Cuervo se mueve a'));
+  if (card.effectIds.includes(EffectId.JHON_SHERIF)) return turnLines.some(l => l.startsWith('El Sheriff se mueve a'));
+  return turnLines.some(l => l.endsWith(` activa ${card.name}.`));
+}
+interface MotorStat {
+  villainId: VillainId; name: string;
+  handTurns: number;        // turnos propios empezados con la carta en mano
+  handAffordable: number;   // …de ellos, con Poder suficiente para jugarla
+  played: number;           // veces jugada desde la mano
+  boardTurns: number;       // turnos propios empezados con la carta en mesa
+  usedTurns: number;        // …de ellos, en los que se usó (si es medible)
+  measurable: boolean;
+}
+const motorStats = new Map<string, MotorStat>();
+function motorStat(villainId: VillainId, card: CardInst): MotorStat {
+  const key = `${villainId}::${card.name}`;
+  let m = motorStats.get(key);
+  if (!m) {
+    m = { villainId, name: card.name, handTurns: 0, handAffordable: 0, played: 0, boardTurns: 0, usedTurns: 0, measurable: !card.grantsActionSlot };
+    motorStats.set(key, m);
+  }
+  return m;
+}
+const boardIds = (p: PlayerState) => Object.values(p.locationStates).flatMap(ls => ls.villainCardInstIds);
+
+/** Mide las cartas motor de un turno de IA: `before` = estado al empezar su turno. */
+function processMotors(before: GameState, after: GameState, playerId: string, villainId: VillainId): void {
+  const p0 = before.players.find(p => p.id === playerId);
+  const p1 = after.players.find(p => p.id === playerId);
+  if (!p0 || !p1) return;
+  const turnLines = after.log.slice(before.log.length);
+  const onBoardAfter = new Set(boardIds(p1));
+  for (const id of p0.handInstIds) {
+    const c = before.allCards[id];
+    if (!c || !isMotorCard(c)) continue;
+    const m = motorStat(villainId, c);
+    m.handTurns++;
+    if (p0.power >= Math.max(0, c.baseCost + c.costModifier)) m.handAffordable++;
+    if (!p1.handInstIds.includes(id) && onBoardAfter.has(id)) m.played++;
+  }
+  for (const id of boardIds(p0)) {
+    const c = before.allCards[id];
+    if (!c || !isMotorCard(c)) continue;
+    const m = motorStat(villainId, c);
+    m.boardTurns++;
+    if (motorUsed(c, turnLines)) m.usedTurns++;
+  }
+}
+
+// Turnos vacíos: turnos de IA en los que no hizo ninguna acción (solo mover el peón y robar).
+const turnCounts = new Map<VillainId, { turns: number; empty: number }>();
+function recordTurn(villainId: VillainId, empty: boolean): void {
+  const e = turnCounts.get(villainId) ?? { turns: 0, empty: 0 };
+  e.turns++; if (empty) e.empty++;
+  turnCounts.set(villainId, e);
+}
+
+// Objetivos "Empieza tu turno con…" (winsAtTurnStart): cuántas veces la IA acaba su turno con el
+// objetivo cumplido, y cuántas se lo rompe el rival antes de que empiece el siguiente.
+const objectiveHolds = new Map<VillainId, { completed: number; broken: number }>();
+function recordObjective(villainId: VillainId, broken: boolean | null): void {
+  const e = objectiveHolds.get(villainId) ?? { completed: 0, broken: 0 };
+  if (broken === null) e.completed++; else if (broken) e.broken++;
+  objectiveHolds.set(villainId, e);
+}
 
 function recordStuck(villainId: VillainId, name: string, idleTurns: number): void {
   const key = `${villainId}::${name}`;
@@ -125,6 +209,24 @@ function flushHandWatch(
 function printAggregateReport(): void {
   console.log(`\n\n=== Informe agregado de IA (todas las partidas de esta tanda) ===`);
 
+  console.log(`\n· Turnos vacíos (sin ninguna acción, solo mover y robar):`);
+  for (const [v, e] of turnCounts) console.log(`  ${v}: ${e.empty}/${e.turns} (${(100 * e.empty / e.turns).toFixed(1)}%)`);
+
+  console.log(`\n· Cartas motor (en mano → jugada; en mesa → usada):`);
+  const motors = [...motorStats.values()].sort((a, b) => a.villainId.localeCompare(b.villainId) || a.name.localeCompare(b.name));
+  if (motors.length === 0) console.log('  (ninguna)');
+  for (const m of motors) {
+    const hand = `en mano ${m.handTurns} turnos (${m.handAffordable} pudiendo pagarla), jugada ${m.played}×`;
+    const board = m.measurable
+      ? `en mesa ${m.boardTurns} turnos, usada ${m.usedTurns} (${m.boardTurns ? (100 * m.usedTurns / m.boardTurns).toFixed(0) : '—'}%)`
+      : `en mesa ${m.boardTurns} turnos (uso no medible: casilla extra)`;
+    console.log(`  ${m.villainId}: "${m.name}" — ${hand}; ${board}`);
+  }
+
+  console.log(`\n· Objetivo "Empieza tu turno con…" cumplido al acabar su turno → roto por el rival:`);
+  if (objectiveHolds.size === 0) console.log('  (ninguno)');
+  for (const [v, e] of objectiveHolds) console.log(`  ${v}: cumplido ${e.completed}×, roto antes de su turno ${e.broken}×`);
+
   console.log(`\n· Cartas quietas en mano (≥${STUCK_HAND_THRESHOLD} turnos propios sin jugarse):`);
   const stuckSorted = [...stuckCards.values()].sort((a, b) => b.maxIdle - a.maxIdle);
   if (stuckSorted.length === 0) console.log('  (ninguna)');
@@ -188,6 +290,9 @@ function playGame(v1: VillainId, v2: VillainId, startingPlayerIndex: 0 | 1, seed
   const handWatch = new Map<string, Map<string, { name: string; idleTurns: number }>>();
   const lastProgress = new Map<string, number>();
 
+  // Jugadores que acabaron su turno con un objetivo "Empieza tu turno con…" ya cumplido.
+  const armed = new Set<string>();
+
   for (let step = 0; step < MAX_AI_STEPS && !s.winner; step++) {
     const { final, audit } = runAIStep(s);
     if (final === s && !final.winner) {
@@ -195,7 +300,19 @@ function playGame(v1: VillainId, v2: VillainId, startingPlayerIndex: 0 | 1, seed
       flushHandWatch(villainOf, handWatch);
       return { winner: null, rounds: s.roundNumber, log: s.log, finalState: s };
     }
-    if (audit) processAudit(audit, final, villainOf, handWatch, lastProgress);
+    if (audit) {
+      processAudit(audit, final, villainOf, handWatch, lastProgress);
+      const villainId = villainOf.get(audit.playerId)!;
+      processMotors(s, final, audit.playerId, villainId);
+      recordTurn(villainId, audit.actionsTaken.length === 0);
+      // Empieza otro turno suyo sin haber ganado: el rival le rompió el objetivo.
+      if (armed.delete(audit.playerId)) recordObjective(villainId, true);
+      const plugin = getPlugin(villainId);
+      if (plugin.winsAtTurnStart && !final.winner && plugin.checkWinCondition(final, audit.playerId)) {
+        armed.add(audit.playerId);
+        recordObjective(villainId, null);
+      }
+    }
     s = final;
   }
 
