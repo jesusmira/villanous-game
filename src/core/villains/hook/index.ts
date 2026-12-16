@@ -4,6 +4,7 @@ import { CardDefId } from '../effectIds';
 import { effects } from './effects';
 import { locations, villainCardDefs, fateCardDefs, HookObjectiveStep, HookLocationId } from './cards';
 import { intentions, deadCards, structuralThreats, aiWeights } from './intentions';
+import { playbook, heroMatters, archetypeKeep, powerReserve } from './playbook';
 import { conditionHandlers } from './resolvers';
 
 function onVanquish(state: GameState, playerId: PlayerId, heroInstId: CardInstId, heroLocId: LocationId): GameState {
@@ -61,4 +62,8 @@ export const hookPlugin: VillainPlugin = {
   deadCards,
   structuralThreats,
   aiWeights,
+  playbook,
+  heroMatters,
+  archetypeKeep,
+  powerReserve,
 };

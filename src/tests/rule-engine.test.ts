@@ -218,12 +218,14 @@ describe('canMoveItemAlly', () => {
     expect(res.reason).toContain('adyacente');
   });
 
-  it('rechaza mover una carta que no es Aliado ni Objeto', () => {
+  it('rechaza mover con esta acción una carta que no es Aliado, Objeto ni Maldición (un Héroe)', () => {
+    // Las Maldiciones SÍ se mueven con esta acción (guía de Maléfica, versión clásica): ver
+    // maleficent-curse-move.test.ts.
     let s = activateAt('montanas');
     const id = malId(s);
-    const selvaId = findCard(s, 'mal_v_selva')!; // CURSE
-    s = placeVillainCard(s, id, 'montanas', selvaId);
-    const res = canMoveItemAlly(s, id, selvaId, 'cabana', 0);
+    const guardias = findCard(s, 'mal_f_guardias')!; // HERO
+    s = placeHeroInLoc(s, id, 'montanas', guardias);
+    const res = canMoveItemAlly(s, id, guardias, 'cabana', 0);
     expect(res.valid).toBe(false);
   });
 });

@@ -140,7 +140,7 @@ export const effects: EffectDef[] = [
   {
     id: EffectId.JHON_SHERIF,
     trigger: EffectTrigger.CONTINUOUS,
-    description: 'Antes de mover al Príncipe Juan, muévelo a una ubicación adyacente y recibe 1 Moneda si hay Héroes allí.',
+    description: 'Antes de mover al Príncipe Juan, muévelo a cualquier ubicación y recibe 1 Moneda si hay Héroes allí.',
     execute: (s) => s,
   },
 

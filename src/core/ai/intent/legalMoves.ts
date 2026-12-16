@@ -8,12 +8,13 @@ import type { ActivateCardCtx, CardInstId, GameState, LocationId, PlayerId } fro
 import { getPlugin, getEffectDef } from '../../villains/registry';
 import { EffectId, CardDefId } from '../../villains/effectIds';
 import { HookLocationId } from '../../villains/hook/cards';
+import { JhonLocationId } from '../../villains/jhon/cards';
 import { ppDistanceToJollyRoger } from '../../villains/hook/intentions';
 import { getPlayer, getEffectiveStrength, computeKingdomCostMod } from '../../engine/stateHelpers';
 import { getCoveredSlotIndices } from '../../engine/slotHelpers';
 import {
   canPlayCard, canVanquish, allyCannotVanquishHero, canMoveItemAlly, canMoveHero, canFate, canActivateCard,
-  canDiscard, canPayToDiscardItem,
+  canDiscard, canPayToDiscardItem, canPlaceCardFromHand, canVanquishFree,
 } from '../../engine/RuleEngine';
 import {
   gainPower, playCard, vanquish, moveItemAlly, moveHero, startFate, resolveFate,
@@ -182,7 +183,7 @@ function genMoveItemAlly(state: GameState, playerId: PlayerId, slotIdx: number):
     if (!curLocDef) continue;
     for (const cardId of ls.villainCardInstIds) {
       const c = state.allCards[cardId];
-      if (c?.cardType !== CardType.ITEM && c?.cardType !== CardType.ALLY) continue;
+      if (c?.cardType !== CardType.ITEM && c?.cardType !== CardType.ALLY && c?.cardType !== CardType.CURSE) continue;
       for (const adjId of curLocDef.adjacentIds) {
         if (!canMoveItemAlly(state, playerId, cardId, adjId, slotIdx).valid) continue;
         const destName = plugin.locations.find(l => l.id === adjId)?.name ?? adjId;
@@ -239,6 +240,18 @@ function genMoveHero(state: GameState, playerId: PlayerId, slotIdx: number): Act
 // startFate revela cartas reales del mazo de Destino del rival (no es enumerable de antemano).
 // Se activa una vez y, sobre lo revelado, se enumeran todas las resoluciones legales.
 
+/** Héroe sobre el que poner las Monedas de Robar a los Ricos: el que menos tiene encima (reparte);
+ *  a igualdad, uno fuera de La Prisión (además tapa casillas); luego el más fuerte (cuesta más
+ *  derrotarlo para recuperarlas). */
+export function robarRicosTarget(state: GameState, jhonId: PlayerId): CardInstId | undefined {
+  const heroes = Object.entries(getPlayer(state, jhonId).locationStates)
+    .flatMap(([locId, ls]) => ls.heroCardInstIds.map(id => ({ id, locId })));
+  return heroes.sort((a, b) =>
+    (state.allCards[a.id]?.storedPower ?? 0) - (state.allCards[b.id]?.storedPower ?? 0)
+    || Number(a.locId === JhonLocationId.PRISON) - Number(b.locId === JhonLocationId.PRISON)
+    || getEffectiveStrength(state, b.id) - getEffectiveStrength(state, a.id))[0]?.id;
+}
+
 function genFate(state: GameState, playerId: PlayerId, slotIdx: number): ActionCandidate[] {
   if (!canFate(state, playerId, slotIdx).valid) return [];
   const oppIdx = (state.currentPlayerIndex + 1) % state.players.length;
@@ -285,6 +298,17 @@ function genFate(state: GameState, playerId: PlayerId, slotIdx: number): ActionC
           resultState: resolveFate(st, cardId, fallbackLoc.id, {}), isRepositioning: false,
         });
       }
+    } else if (card.effectIds.includes(EffectId.JHON_ROBAR_RICOS)) {
+      // Robar a los Ricos (usuario, 2026-12-15): repartir las Monedas entre los Héroes, no todas
+      // sobre el mismo — Juan tendrá que derrotar a varios para recuperarlas. Antes no se pasaba
+      // objetivo y el motor las ponía siempre sobre el primer Héroe que encontraba.
+      const heroId = robarRicosTarget(st, oppPlayer.id);
+      out.push({
+        kind: ActionType.FATE, slotIdx,
+        label: `Destino: ${card.name}${heroId ? ` → ${st.allCards[heroId]?.name}` : ''}`,
+        resultState: resolveFate(st, cardId, fallbackLoc.id, heroId ? { targetCardInstId: heroId } : {}),
+        isRepositioning: false,
+      });
     } else {
       out.push({
         kind: ActionType.FATE, slotIdx, label: `Destino: ${card.name}`,
@@ -324,12 +348,15 @@ export function chooseCuervoAction(state: GameState): { action: ActionType; para
       state.allCards[hid]?.effectIds.some(eid => getEffectDef(eid)?.blocksCursePlay),
     );
     if (!blockedByHero) {
-      const curseId = player.handInstIds.find(id => {
+      // La más barata que pueda pagar: así le queda Poder a Maléfica para jugar otra en su
+      // ubicación el mismo turno (combo del Cuervo: 2-3 Maldiciones por turno).
+      const costOf = (id: CardInstId) => {
         const c = state.allCards[id];
-        if (c?.cardType !== CardType.CURSE) return false;
-        const cost = Math.max(0, c.baseCost + c.costModifier + computeKingdomCostMod(state, player.id, c, pc.locationId));
-        return player.power >= cost;
-      });
+        return Math.max(0, c.baseCost + c.costModifier + computeKingdomCostMod(state, player.id, c, pc.locationId));
+      };
+      const curseId = player.handInstIds
+        .filter(id => state.allCards[id]?.cardType === CardType.CURSE && player.power >= costOf(id))
+        .sort((a, b) => costOf(a) - costOf(b))[0];
       if (curseId) {
         return { action: ActionType.PLAY_CARD, params: { cardInstId: curseId, targetLocationId: pc.locationId } };
       }
@@ -369,6 +396,19 @@ export function chooseCuervoAction(state: GameState): { action: ActionType; para
   // movimiento normal del peón (ver nearbyAllyProgress en maleficent/intentions.ts).
   if (isSlotAvailable(ActionType.MOVE_ITEM_ALLY)) {
     const plugin = getPlugin(player.villainId);
+    // Repartir Maldiciones apiladas (combo de la versión clásica): una Maldición de una ubicación
+    // con 2+ (que sigue cubierta) a una adyacente sin maldecir suma una ubicación — también si allí
+    // está Primavera, que solo impide JUGARLAS.
+    for (const [srcLocId, srcLs] of Object.entries(player.locationStates)) {
+      const srcCurses = srcLs.villainCardInstIds.filter(id => state.allCards[id]?.cardType === CardType.CURSE);
+      if (srcCurses.length < 2) continue;
+      const srcLocDef = plugin.locations.find(l => l.id === srcLocId);
+      const target = srcLocDef?.adjacentIds.find(adjId =>
+        !locHasCurse(state, pc.playerId, adjId) && !player.locationStates[adjId]?.isLocked);
+      if (target) {
+        return { action: ActionType.MOVE_ITEM_ALLY, params: { cardInstId: srcCurses[0], targetLocationId: target } };
+      }
+    }
     const blockedLocIds = new Set(
       plugin.locations
         .filter(l => {
@@ -387,7 +427,11 @@ export function chooseCuervoAction(state: GameState): { action: ActionType; para
         if (!srcLocDef) continue;
         const targetAdj = srcLocDef.adjacentIds.find(adjId => blockedLocIds.has(adjId));
         if (!targetAdj) continue;
-        const cardId = srcLs.villainCardInstIds.find(id => {
+        // Truco contra Primavera: no se pueden JUGAR Maldiciones en su ubicación, pero sí MOVERLAS
+        // allí. Se mueve una Maldición sobrante (de una ubicación con 2+, que sigue cubierta); si no
+        // hay, un Aliado u Objeto como antes.
+        const srcCurses = srcLs.villainCardInstIds.filter(id => state.allCards[id]?.cardType === CardType.CURSE);
+        const cardId = (srcCurses.length >= 2 ? srcCurses[0] : undefined) ?? srcLs.villainCardInstIds.find(id => {
           const c = state.allCards[id];
           return c?.cardType === CardType.ALLY || c?.cardType === CardType.ITEM;
         });
@@ -411,6 +455,102 @@ export function chooseCuervoAction(state: GameState): { action: ActionType; para
   return { action: ActionType.GAIN_POWER, params: { amountOverride: 0 } };
 }
 
+/**
+ * TODAS las acciones legales del Cuervo en su ubicación de destino (menos Destino), para que el
+ * planificador las valore una a una (usuario, 2026-12-15). Ver el comentario dentro.
+ */
+export function cuervoActionOptions(state: GameState): { action: ActionType; params: CuervoResolutionParams }[] {
+  const pc = state.pendingCuervo;
+  if (!pc) return [];
+  const me = pc.playerId;
+  const player = getPlayer(state, me);
+  const plugin = getPlugin(player.villainId);
+  const locDef = plugin.locations.find(l => l.id === pc.locationId);
+  const covered = getCoveredSlotIndices(state, me, pc.locationId);
+  const has = (type: ActionType) => (locDef?.actions ?? []).some((a, i) => a.type === type && !covered.includes(i));
+  // Sin lista fija (usuario, 2026-12-15: "no limites al Cuervo… jugar carta, descartarse, vencer,
+  // menos Destino, todas las demás las tienes que ver"): todas las acciones legales del destino;
+  // el planificador las valora y el manual veta las prohibidas. La de chooseCuervoAction va primero.
+  const out: { action: ActionType; params: CuervoResolutionParams }[] = [chooseCuervoAction(state)];
+
+  // Jugar cualquier carta de la mano que se pueda pagar y colocar allí (Efectos sin objetivo incluidos).
+  if (has(ActionType.PLAY_CARD)) {
+    for (const id of player.handInstIds) {
+      const c = state.allCards[id];
+      if (!c || c.cardType === CardType.CONDITION) continue;
+      if (c.cardType === CardType.EFFECT && c.effectIds.some(e => getEffectDef(e)?.requiresTargetCard)) continue;
+      if (!canPlaceCardFromHand(state, me, id, pc.locationId).valid) continue;
+      out.push({ action: ActionType.PLAY_CARD, params: { cardInstId: id, targetLocationId: pc.locationId } });
+    }
+  }
+
+  // Vencer a cualquier Héroe del Reino con los Aliados de su ubicación (los más fuertes primero).
+  if (has(ActionType.VANQUISH)) {
+    for (const ls of Object.values(player.locationStates)) {
+      for (const heroId of ls.heroCardInstIds) {
+        const allies = ls.villainCardInstIds
+          .filter(id => state.allCards[id]?.cardType === CardType.ALLY && !allyCannotVanquishHero(state, heroId, id))
+          .sort((a, b) => getEffectiveStrength(state, b) - getEffectiveStrength(state, a));
+        const chosen: CardInstId[] = [];
+        for (const allyId of allies) {
+          chosen.push(allyId);
+          if (canVanquishFree(state, me, heroId, chosen).valid) {
+            out.push({ action: ActionType.VANQUISH, params: { cardInstId: heroId, allyInstIds: [...chosen] } });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Mover cualquier Aliado, Objeto suelto o Maldición a una ubicación adyacente (no el propio Cuervo).
+  if (has(ActionType.MOVE_ITEM_ALLY)) {
+    for (const [srcId, ls] of Object.entries(player.locationStates)) {
+      const adj = plugin.locations.find(l => l.id === srcId)?.adjacentIds ?? [];
+      for (const id of ls.villainCardInstIds) {
+        const c = state.allCards[id];
+        if (!c || c.effectIds.includes(EffectId.RAVEN_ACTIVATE)) continue;
+        if (!([CardType.ALLY, CardType.ITEM, CardType.CURSE] as string[]).includes(c.cardType)) continue;
+        if (c.cardType === CardType.ITEM && c.attachedToInstId) continue;
+        for (const dest of adj) {
+          if (player.locationStates[dest]?.isLocked) continue;
+          out.push({ action: ActionType.MOVE_ITEM_ALLY, params: { cardInstId: id, targetLocationId: dest } });
+        }
+      }
+    }
+  }
+
+  // Mover un Héroe a una ubicación adyacente.
+  if (has(ActionType.MOVE_HERO)) {
+    for (const [srcId, ls] of Object.entries(player.locationStates)) {
+      const adj = plugin.locations.find(l => l.id === srcId)?.adjacentIds ?? [];
+      for (const heroId of ls.heroCardInstIds) {
+        for (const dest of adj) {
+          if (player.locationStates[dest]?.isLocked) continue;
+          out.push({ action: ActionType.MOVE_HERO, params: { cardInstId: heroId, targetLocationId: dest } });
+        }
+      }
+    }
+  }
+
+  if (has(ActionType.GAIN_POWER)) out.push({ action: ActionType.GAIN_POWER, params: {} });
+
+  // Descartar: todas las cartas muertas juntas, o cualquier carta suelta.
+  if (has(ActionType.DISCARD) && player.handInstIds.length > 0) {
+    const dead = getDeadHandCards(state, me).filter(id => player.handInstIds.includes(id));
+    if (dead.length > 1) out.push({ action: ActionType.DISCARD, params: { cardInstIds: dead } });
+    for (const id of player.handInstIds) out.push({ action: ActionType.DISCARD, params: { cardInstIds: [id] } });
+  }
+
+  const seen = new Set<string>();
+  return out.filter(o => {
+    const k = `${o.action}:${JSON.stringify(o.params)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 function resolvePendingCuervoAt(state: GameState): GameState {
   if (!state.pendingCuervo) return state;
   const { action, params } = chooseCuervoAction(state);
@@ -426,7 +566,8 @@ function genActivateCard(state: GameState, playerId: PlayerId, slotIdx: number):
       if (!canActivateCard(state, playerId, cardId, slotIdx).valid) continue;
       const card = state.allCards[cardId];
       if (card.effectIds.includes(EffectId.RAVEN_ACTIVATE)) {
-        const openLocs = plugin.locations.filter(l => !player.locationStates[l.id]?.isLocked);
+        // El Cuervo tiene que moverse a OTRA ubicación para actuar (ver activateRaven).
+        const openLocs = plugin.locations.filter(l => !player.locationStates[l.id]?.isLocked && l.id !== card.locationId);
         for (const loc of openLocs) {
           const ctx: ActivateCardCtx = { targetLocationId: loc.id };
           let next = activateCard(state, playerId, cardId, slotIdx, ctx);

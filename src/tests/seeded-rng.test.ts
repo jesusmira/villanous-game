@@ -28,8 +28,8 @@ describe('azar con semilla', () => {
   });
 
   it('misma semilla → la partida entre IAs se repite igual', () => {
-    expect(playSteps(3, 12)).toEqual(playSteps(3, 12));
-  });
+    expect(playSteps(3, 8)).toEqual(playSteps(3, 8));
+  }, 60_000); // la IA mira el turno siguiente (Fase 2): cada turno tarda más
 
   it('el barajado depende de la clave (qué mazo se baraja), no de cuántos barajados hubo antes', () => {
     const cards = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];

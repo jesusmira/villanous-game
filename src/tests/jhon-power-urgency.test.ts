@@ -54,7 +54,8 @@ describe('Príncipe Juan — no debe congelarse cerca de un umbral de Poder', ()
 
     expect(player.locationStates.jhon_nottingham.heroCardInstIds).not.toContain(robinId);
     expect(player.locationStates.jhon_prison.heroCardInstIds).toContain(robinId);
-  });
+    // Sola tarda ~1 s; con todas las pruebas de IA en paralelo pasaba de los 5 s por defecto.
+  }, 30_000);
 
   it('tener Corona del Rey Ricardo en juego puntúa mejor que no tenerla (a Poder bajo, sin acantilado)', () => {
     let s = makeJhonState();

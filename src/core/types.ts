@@ -1,4 +1,4 @@
-import type { IntentionDef, StructuralThreatDef, VillainWeightProfile } from './ai/intent/types';
+import type { Archetype, ClosingPlan, HeroMatters, IntentionDef, PlaybookRule, StructuralThreatDef, VillainWeightProfile } from './ai/intent/types';
 
 export type PlayerId = string;
 export type VillainId = 'maleficent' | 'hook' | 'jhon' | 'queen';
@@ -412,6 +412,32 @@ export interface VillainPlugin {
    * categorías. Si se omite, se usa DEFAULT_VILLAIN_WEIGHTS (todo en 1.0, no-op).
    */
   aiWeights?: VillainWeightProfile;
+  /**
+   * Manual de juego de la IA: jugadas básicas que se hacen siempre que se pueda (cartas clave,
+   * combos, héroes que de verdad importan). Van por delante de la puntuación por pesos; ver
+   * core/ai/intent/playbook.ts. Para un villano nuevo, empezar por aquí.
+   */
+  playbook?: PlaybookRule[];
+  /** Jugadas que el manual PROHÍBE (la candidata se descarta antes de decidir). */
+  playbookAvoid?: PlaybookRule[];
+  /** Arquetipo de juego (ver Archetype en ai/intent/types.ts): activa reglas comunes del manual. */
+  archetype?: Archetype;
+  /** Cartas que la regla de ciclar NO descarta (las piezas clave). Si se omite, solo se
+   *  descartan las cartas muertas (deadCards). */
+  archetypeKeep?: (state: GameState, card: CardInst, me: PlayerId) => boolean;
+  /** Cómo se remata la partida (ver ClosingPlan en ai/intent/types.ts). */
+  closing?: ClosingPlan;
+  /** Héroes que de verdad le estorban (ver HeroMatters). Si se declara, el manual prohíbe gastar
+   *  Aliados en vencer a los demás salvo que destapen una casilla útil. */
+  heroMatters?: HeroMatters;
+  /** Poder mínimo con el que el villano quiere empezar cada turno para su plan (Reina: Soldado +
+   *  activar + Tiro; Maléfica: una Maldición). Por debajo, el manual común manda Ganar Poder de
+   *  2+ y lleva el peón a donde se pueda (regla 'ganar-reserva' en playbook.ts). */
+  powerReserve?: (state: GameState, me: PlayerId) => number;
+  /** ¿Usar este turno la carta que actúa en otra ubicación (El Cuervo) para DESCARTAR todo lo que
+   *  no sea clave (archetypeKeep)? Solo se aplica si su mejor jugada no era Vencer ni jugar una carta clave.
+   *  Ver maybeUseRaven en ai/intent/planner.ts. */
+  ravenCycle?: (state: GameState, me: PlayerId) => boolean;
 }
 
 export interface GameSetupOptions {

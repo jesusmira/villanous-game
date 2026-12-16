@@ -6,6 +6,9 @@ export function makeState(): GameState {
   return createInitialState({
     player1: { villainId: 'maleficent', isAI: false, name: 'Maléfica' },
     player2: { villainId: 'hook', isAI: true, name: 'Garfio' },
+    // Semilla fija: sin ella cada ejecución baraja distinto (y la IA decide sobre copias
+    // barajadas), así que alguna prueba de IA fallaba de forma intermitente.
+    seed: 1,
   });
 }
 
@@ -24,6 +27,9 @@ export function makeJhonState(): GameState {
   return createInitialState({
     player1: { villainId: 'jhon', isAI: false, name: 'Príncipe Juan' },
     player2: { villainId: 'hook', isAI: true, name: 'Garfio' },
+    // Semilla fija: sin ella cada ejecución baraja distinto (y la IA decide sobre copias
+    // barajadas), así que alguna prueba de IA fallaba de forma intermitente.
+    seed: 1,
   });
 }
 
@@ -37,6 +43,9 @@ export function makeQueenState(): GameState {
   return createInitialState({
     player1: { villainId: 'queen', isAI: false, name: 'Reina de Corazones' },
     player2: { villainId: 'hook', isAI: true, name: 'Garfio' },
+    // Semilla fija: sin ella cada ejecución baraja distinto (y la IA decide sobre copias
+    // barajadas), así que alguna prueba de IA fallaba de forma intermitente.
+    seed: 1,
   });
 }
 

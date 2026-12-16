@@ -10,6 +10,7 @@ import type { CardInstId, GameState, LocationId, PlayerId, VillainId } from '../
 export class Scenario {
   s: GameState;
   readonly me: PlayerId;
+  readonly rival: PlayerId;
   private used = new Set<CardInstId>();
 
   constructor(villain: VillainId, rival: VillainId, seed = 1) {
@@ -19,20 +20,21 @@ export class Scenario {
       seed,
     });
     this.me = this.s.players[1].id;
+    this.rival = this.s.players[0].id;
     this.s = { ...this.s, currentPlayerIndex: 1, turnPhase: TurnPhase.MOVE, usedActionSlotIndices: [] };
   }
 
   get player() { return this.s.players.find(p => p.id === this.me)!; }
 
   /** Saca la carta de donde esté (mano, mazos, descartes) sin ponerla en ningún sitio. */
-  private take(prefix: string): CardInstId {
+  private take(prefix: string, owner: PlayerId = this.me): CardInstId {
     const id = Object.keys(this.s.allCards).find(k =>
-      this.s.allCards[k].ownerId === this.me && this.s.allCards[k].defId.startsWith(prefix) && !this.used.has(k));
+      this.s.allCards[k].ownerId === owner && this.s.allCards[k].defId.startsWith(prefix) && !this.used.has(k));
     if (!id) throw new Error(`No queda ninguna carta "${prefix}"`);
     this.used.add(id);
     this.s = {
       ...this.s,
-      players: this.s.players.map(p => p.id !== this.me ? p : {
+      players: this.s.players.map(p => p.id !== owner ? p : {
         ...p,
         handInstIds: p.handInstIds.filter(x => x !== id),
         villainDeckInstIds: p.villainDeckInstIds.filter(x => x !== id),
@@ -44,12 +46,12 @@ export class Scenario {
     return id;
   }
 
-  private putAt(locId: LocationId, id: CardInstId, asHero: boolean, patch: object = {}): CardInstId {
+  private putAt(locId: LocationId, id: CardInstId, asHero: boolean, patch: object = {}, owner: PlayerId = this.me): CardInstId {
     this.s = {
       ...this.s,
       allCards: { ...this.s.allCards, [id]: { ...this.s.allCards[id], locationId: locId, ...patch } },
       players: this.s.players.map(p => {
-        if (p.id !== this.me) return p;
+        if (p.id !== owner) return p;
         const ls = p.locationStates[locId];
         return {
           ...p,
@@ -87,10 +89,29 @@ export class Scenario {
     return this;
   }
 
-  set(patch: { power?: number; pawn?: LocationId }): this {
+  /** Héroe del mazo de Destino del RIVAL en una ubicación del rival. */
+  rivalHeroAt(locId: LocationId, prefix: string): CardInstId {
+    return this.putAt(locId, this.take(prefix, this.rival), true, {}, this.rival);
+  }
+
+  /** Pone estas cartas, en este orden, encima del mazo de Destino del rival. */
+  rivalFateTop(...prefixes: string[]): this {
+    const ids = prefixes.map(p => this.take(p, this.rival));
     this.s = {
       ...this.s,
-      players: this.s.players.map(p => p.id !== this.me ? p : {
+      players: this.s.players.map(p => p.id !== this.rival ? p : { ...p, fateDeckInstIds: [...ids, ...p.fateDeckInstIds] }),
+    };
+    return this;
+  }
+
+  rivalSet(patch: { power?: number; pawn?: LocationId }): this {
+    return this.set(patch, this.rival);
+  }
+
+  set(patch: { power?: number; pawn?: LocationId }, owner: PlayerId = this.me): this {
+    this.s = {
+      ...this.s,
+      players: this.s.players.map(p => p.id !== owner ? p : {
         ...p,
         ...(patch.power !== undefined ? { power: patch.power } : {}),
         ...(patch.pawn !== undefined ? { pawnLocationId: patch.pawn } : {}),

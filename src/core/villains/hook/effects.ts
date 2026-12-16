@@ -386,6 +386,13 @@ export const effects: EffectDef[] = [
       if (!hero?.locationId) return state;
       const srcLocDef = locations.find(l => l.id === hero.locationId);
       if (!srcLocDef) return state;
+      // Un Héroe no puede salir de una ubicación bloqueada (igual que la acción Mover un Héroe,
+      // ver canMoveHero): sin esto, Starkey sacaba a Peter Pan del Árbol del Ahorcado antes de
+      // jugar el Mapa y Garfio se saltaba ese paso de su objetivo (visto en 11 de 15 tableros
+      // medidos el 2026-12-03).
+      if (getPlayer(state, starkey.ownerId).locationStates[hero.locationId]?.isLocked) {
+        return addLog(state, `Sr. Starkey no puede mover a ${hero.name}: ${locName(hero.locationId)} está bloqueada.`);
+      }
       const destLocId = ctx.targetLocationId ?? srcLocDef.adjacentIds.find(
         adjId => !getPlayer(state, starkey.ownerId).locationStates[adjId]?.isLocked,
       );

@@ -281,8 +281,11 @@ export function canMoveItemAlly(
 
   const card = state.allCards[cardInstId];
   if (!card) return fail('Carta no encontrada.');
-  if (card.cardType !== CardType.ALLY && card.cardType !== CardType.ITEM)
-    return fail('Solo se pueden mover Aliados u Objetos.');
+  // Las Maldiciones de Maléfica también se mueven con esta acción (guía de Maléfica: "Para mover
+  // una Maldición usa la acción Mover un Objeto o un Aliado"). Primavera solo impide JUGARLAS en
+  // su ubicación, no moverlas allí.
+  if (card.cardType !== CardType.ALLY && card.cardType !== CardType.ITEM && card.cardType !== CardType.CURSE)
+    return fail('Solo se pueden mover Aliados, Objetos o Maldiciones.');
   if (card.attachedToInstId) return fail('No se puede mover un Objeto unido a otro.');
 
   // Alicia (Reina de Corazones): mientras esté viva en el Reino, no se pueden mover Aliados ni Objetos.

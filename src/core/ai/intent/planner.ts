@@ -6,7 +6,7 @@
 // en un TurnAudit.
 import { ActionType, CardType, TurnPhase } from '../../types';
 import type { CardInstId, GameState, LocationId, PlayerId } from '../../types';
-import { getPlugin, getEffectDef } from '../../villains/registry';
+import { getPlugin, getEffectDef, locName } from '../../villains/registry';
 import { EffectId } from '../../villains/effectIds';
 import { getPlayer, getEffectiveStrength } from '../../engine/stateHelpers';
 import { getAvailableSlotIndices, getActionAtSlot } from '../../engine/slotHelpers';
@@ -19,15 +19,20 @@ import {
 } from '../../engine/PendingStateResolver';
 import { chooseDemoslesResolution } from '../../villains/hook/aiHelpers';
 import type { OpponentProfile } from '../opponentModel';
-import { buildAIContext } from './context';
+import type { CuervoResolutionParams } from '../../engine/PendingStateResolver';
+import { buildAIContext, getDeadHandCards } from './context';
 import { universalIntentions } from './universalIntentions';
 import { DEFAULT_VILLAIN_WEIGHTS, weightForCategory } from './villainWeights';
-import { generateSlotCandidates, generatePayToDiscardCandidates, chooseCuervoAction } from './legalMoves';
+import { generateSlotCandidates, generatePayToDiscardCandidates, chooseCuervoAction, cuervoActionOptions } from './legalMoves';
 import { scoreAction } from './actionScoring';
 import { logTurnAudit } from './auditor';
 import { determinizations } from './determinize';
+import { isCapturingDecisions, logDecision, nextActionIndex } from './decisionLog';
+import type { DecisionOption } from './decisionLog';
+import { raceStatus, raceLabel, RACE_FATE_BREADTH } from './race';
+import { pickByPlaybook, isPlaybookEnabled, filterAvoided, violatesAvoid, PLAYBOOK_STEERS_MOVE, describeThought } from './playbook';
 import type {
-  AuditedAction, IntentionDef, IntentionSummary, PressurePlacement, RiskBenefitSummary,
+  ActionScoreBreakdown, AuditedAction, IntentionDef, PlaybookRule, IntentionSummary, PressurePlacement, RiskBenefitSummary,
   ScoredAction, ScoredIntention, TurnAudit,
 } from './types';
 
@@ -40,10 +45,23 @@ const ACTIVATE_ROLLOUT_DEPTH = 3;
 const ACTIVATE_BREADTH = 6;
 const MAX_ACTIVATE_ITERATIONS = 20;
 const MOVE_BREADTH = 4;
+/** Fase 2 (mirar el turno siguiente): cuántas de las mejores acciones candidatas se valoran
+ *  también por el turno siguiente (además de "no hacer nada más"), y con qué peso cuenta lo que
+ *  se consigue en ese turno futuro (menos que lo de ahora: es incierto). */
+const LOOKAHEAD_TOP = 3;
+const LOOKAHEAD_DISCOUNT = 0.7;
+/** Victoria/derrota en el turno imaginado: misma escala que FUTURE_WIN/LOSE de actionScoring. */
+const FUTURE_WIN = 1_000_000;
 /** Margen por debajo del cual se prefiere un destino que SÍ hace algo frente a uno que no hace
  *  nada, aunque puntúe un poco mejor — misma salvaguarda que el motor anterior (ver memoria
  *  project_ai_dest_noop_fix), reescalada a la magnitud de la puntuación por delta nueva. */
 const NOOP_OVERRIDE_MARGIN = 50;
+/** Opciones medibles del planificador (la prueba rápida las cambia para comparar). */
+export const plannerOptions = {
+  /** Fase 2: el futuro de una acción es el mejor entre seguir jugando y parar justo después
+   *  (ver futOf en chooseActionUnderHiddenInfo). false = comportamiento anterior al 2026-12-09. */
+  stopFloor: true,
+};
 export let AI_DEBUG_TRACE = false; // interruptor temporal de depuración, activado por scripts de diagnóstico
 export function setAIDebugTrace(v: boolean): void { AI_DEBUG_TRACE = v; }
 
@@ -154,8 +172,16 @@ function autoResolveOwnPendings(
 
 // ─── Habilidades previas al movimiento (Cuervo, Sheriff) ──────────────────────────
 
+/** Nombre legible de una acción (registro de depuración). */
+const ACTION_NAME: Partial<Record<ActionType, string>> = {
+  [ActionType.PLAY_CARD]: 'jugar carta', [ActionType.VANQUISH]: 'Vencer',
+  [ActionType.MOVE_ITEM_ALLY]: 'mover Aliado/Objeto', [ActionType.GAIN_POWER]: 'ganar Poder',
+  [ActionType.DISCARD]: 'descartar', [ActionType.MOVE_HERO]: 'mover Héroe',
+};
+
 function maybeUseRaven(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined, record: PlanRecord,
+  log = false,
 ): GameState {
   let s = state;
   if (s.turnPhase !== TurnPhase.MOVE) return s;
@@ -167,36 +193,92 @@ function maybeUseRaven(
   if (!ravenId) return s;
 
   const plugin = getPlugin(player.villainId);
-  const openLocs = plugin.locations.filter(l => !player.locationStates[l.id]?.isLocked);
-  let bestVal = quickValue(s, playerId, chosen, profile);
+  // El Cuervo tiene que moverse a OTRA ubicación para actuar (ver activateRaven).
+  const ravenLoc = s.allCards[ravenId]?.locationId;
+  const openLocs = plugin.locations.filter(l => !player.locationStates[l.id]?.isLocked && l.id !== ravenLoc);
+  const baseVal = quickValue(s, playerId, chosen, profile);
+  let bestVal = baseVal;
   let bestDest: LocationId | undefined;
+  const ravenOptions: DecisionOption[] = [];
+  let bestOption: { action: ActionType; params: CuervoResolutionParams } | undefined;
   for (const loc of openLocs) {
     const afterRaven = activateRaven(s, playerId, ravenId, loc.id);
-    let resolved = afterRaven;
-    let resolvedAction: ActionType | undefined;
-    if (resolved.pendingCuervo) {
-      const { action, params } = chooseCuervoAction(resolved);
-      resolvedAction = action;
-      resolved = resolveCuervo(resolved, action, params);
+    // Todas las acciones posibles del Cuervo allí (no solo la que elegía una lista fija de
+    // prioridades): se valora cada una y se queda la mejor (usuario, 2026-12-15).
+    const options: ({ action: ActionType; params: CuervoResolutionParams } | undefined)[] =
+      afterRaven.pendingCuervo ? cuervoActionOptions(afterRaven) : [undefined];
+    for (const option of options) {
+      let resolved = afterRaven;
+      const resolvedAction = option?.action;
+      if (option) resolved = resolveCuervo(resolved, option.action, option.params);
+      // Jugadas prohibidas por el manual (p. ej. golpe final de Maléfica: no exponer una Maldición
+      // antes de poder cerrar): el Cuervo no las hace.
+      if (violatesAvoid(s, resolved, playerId, resolvedAction ?? ActionType.GAIN_POWER)) continue;
+      const val = quickValue(resolved, playerId, chosen, profile);
+      // Empate: se acepta si la acción es productiva (jugar carta, Vencer, mover Aliado/Objeto) o
+      // Ganar Poder estando por debajo de la reserva. Antes Ganar Poder nunca valía en empate
+      // (prueba antigua: activaciones de relleno bajaban victorias), y el Cuervo se quedaba quieto
+      // la mitad de los turnos (40 de 81 en 10 partidas vs Juan, 2026-12-15).
+      // Ganar Poder cuenta siempre que sume (usuario, 2026-12-15: "todas las acciones son
+      // importantes"). Antes solo contaba por debajo de la reserva de Poder y el Cuervo pasó 7
+      // rondas quieto en una partida real vs la Reina.
+      const gainsPower = resolvedAction === ActionType.GAIN_POWER
+        && getPlayer(resolved, playerId).power > getPlayer(s, playerId).power;
+      const isProductive = resolvedAction === ActionType.PLAY_CARD
+        || resolvedAction === ActionType.VANQUISH
+        || resolvedAction === ActionType.MOVE_ITEM_ALLY
+        || gainsPower;
+      const beats = isProductive ? val > bestVal - 1e-9 : val > bestVal;
+      if (beats) { bestVal = val; bestDest = loc.id; bestOption = option; }
+      if (log) {
+        ravenOptions.push({
+          opcion: `Cuervo a ${locName(loc.id)}${resolvedAction ? ` (${ACTION_NAME[resolvedAction] ?? resolvedAction})` : ''}`,
+          puntuacion: val - baseVal,
+          detalle: { accionProductiva: isProductive ? 1 : 0 },
+        });
+      }
     }
-    const val = quickValue(resolved, playerId, chosen, profile);
-    // Empate se acepta SOLO si el Cuervo resuelve algo productivo (jugar carta, Vencer, o mover
-    // Aliado/Objeto) — nunca por Ganar Poder/Descartar de relleno. El Cuervo es él mismo un Aliado
-    // con Fuerza propia: reposicionarlo por un empate irrelevante puede alejarlo de una ubicación
-    // donde su Fuerza hace falta para un Vencer real más tarde en el mismo turno (fase ACTIVATE,
-    // evaluada después de este paso). Probado primero sin este filtro: activaciones subieron de
-    // 0.55 a 2.17/partida pero el 57.5% resolvía Ganar Poder de relleno y las victorias bajaron de
-    // 5/40 a 2/40 — revertido y sustituido por este criterio más estricto.
-    const isProductive = resolvedAction === ActionType.PLAY_CARD
-      || resolvedAction === ActionType.VANQUISH
-      || resolvedAction === ActionType.MOVE_ITEM_ALLY;
-    const beats = isProductive ? val > bestVal - 1e-9 : val > bestVal;
-    if (beats) { bestVal = val; bestDest = loc.id; }
+  }
+  // Ciclo del Cuervo (VillainPlugin.ravenCycle): si su mejor jugada no era Vencer ni jugar una carta clave,
+  // descartar de una vez todo lo que no es clave (como el usuario con Maléfica: El Cuervo descarta
+  // en La Cabaña y el peón gana Poder en El Bosque). El valor de un solo paso no ve el robo de mano
+  // nueva al final del turno, así que antes casi nunca elegía descartar.
+  // Solo cede ante Vencer o jugar una carta CLAVE (una Maldición, el Cetro…): un Aliado suelto no
+  // (el usuario, rondas 10 y 12, descartó Aliados en vez de jugarlos).
+  const playedId = bestOption?.action === ActionType.PLAY_CARD ? bestOption.params.cardInstId : undefined;
+  const productiveBest = bestOption?.action === ActionType.VANQUISH
+    || (!!playedId && !!s.allCards[playedId] && (plugin.archetypeKeep?.(s, s.allCards[playedId], playerId) ?? true));
+  if (!productiveBest && plugin.ravenCycle?.(s, playerId)) {
+    const hand = player.handInstIds.map(id => s.allCards[id]).filter(Boolean);
+    const cycleIds = hand.filter(c => !plugin.archetypeKeep?.(s, c, playerId)).map(c => c.instId);
+    let cycleVal = -Infinity;
+    for (const loc of openLocs) {
+      const afterRaven = activateRaven(s, playerId, ravenId, loc.id);
+      if (!afterRaven.pendingCuervo) continue;
+      if (!cuervoActionOptions(afterRaven).some(o => o.action === ActionType.DISCARD)) continue;
+      const option = { action: ActionType.DISCARD, params: { cardInstIds: cycleIds } as CuervoResolutionParams };
+      const resolved = resolveCuervo(afterRaven, option.action, option.params);
+      if (violatesAvoid(s, resolved, playerId, ActionType.DISCARD)) continue;
+      const val = quickValue(resolved, playerId, chosen, profile);
+      if (val > cycleVal) { cycleVal = val; bestDest = loc.id; bestOption = option; }
+    }
+    if (log && cycleVal > -Infinity) {
+      ravenOptions.push({ opcion: `Ciclo del Cuervo: descartar ${cycleIds.length} cartas no clave`, puntuacion: cycleVal - baseVal });
+    }
+  }
+  if (log) {
+    logDecision(() => ({
+      fase: 'Cuervo (antes de mover)',
+      opciones: [{ opcion: 'No usar el Cuervo', puntuacion: 0 }, ...ravenOptions],
+      elegida: bestDest ? `Cuervo a ${locName(bestDest)}` : 'No usar el Cuervo',
+      motivo: 'Acción extra sin mover el peón (no rompe Maldiciones de la ubicación de destino). Se usa si mejora el '
+        + 'valor del estado; en empate solo si la acción es productiva (jugar carta, Vencer, mover Aliado/Objeto).',
+    }));
   }
   if (bestDest) {
     s = activateRaven(s, playerId, ravenId, bestDest);
     if (s.pendingCuervo) {
-      const { action, params } = chooseCuervoAction(s);
+      const { action, params } = bestOption ?? chooseCuervoAction(s);
       s = resolveCuervo(s, action, params);
     }
     record.steps.push(s);
@@ -263,7 +345,8 @@ function generateAllScoredCandidates(
     out.push(scoreAction(ctx, c, chosen, playerId, profile));
   }
   out.sort((a, b) => b.breakdown.total - a.breakdown.total);
-  return out;
+  // Jugadas prohibidas por el manual del villano: ni se juegan ni se simulan.
+  return filterAvoided(state, playerId, out);
 }
 
 /**
@@ -330,6 +413,174 @@ function bestActivateRollout(
   return { next: best, val: bestVal, continuation: bestContinuation };
 }
 
+// ─── Mirar el turno siguiente (Fase 2) ─────────────────────────────────────────────
+
+const emptyRecord = (): PlanRecord => ({
+  actionsTaken: [], ignoredAlternatives: [], steps: [], pressureSummary: [], riskBenefit: { benefit: 0, risk: 0 },
+});
+
+/** Acaba el turno en curso (fase ACTIVATE) jugando de forma voraz, y pasa el turno. */
+function finishTurnGreedy(
+  state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
+): GameState {
+  let s = state;
+  if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) s = runActivateSequence(s, playerId, chosen, profile).finalState;
+  if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) s = endActivatePhase(s);
+  if (s.turnPhase === TurnPhase.DRAW && !s.winner) s = drawCards(s, playerId);
+  return s;
+}
+
+/** Termina el turno YA, sin más acciones ("no hacer nada más"). */
+function stopTurn(state: GameState, playerId: PlayerId): GameState {
+  let s = state;
+  if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) s = endActivatePhase(s);
+  if (s.turnPhase === TurnPhase.DRAW && !s.winner) s = drawCards(s, playerId);
+  return s;
+}
+
+/**
+ * Un turno completo jugado deprisa (para imaginar el turno del rival y el siguiente propio):
+ * intención, Cuervo/Sheriff, el destino que mejor pinta a un paso y la fase de acciones voraz.
+ * Sin copias barajadas ni amenaza del rival: ya corre sobre una copia y es solo una estimación.
+ */
+function quickTurn(
+  state: GameState, playerId: PlayerId, profile: OpponentProfile | undefined,
+): { state: GameState; score: number } {
+  if (state.winner || state.players[state.currentPlayerIndex]?.id !== playerId) return { state, score: 0 };
+  const { chosen } = chooseIntention(state, playerId, profile);
+  let s = maybeUseRaven(state, playerId, chosen, profile, emptyRecord());
+  s = maybeUseSherif(s, playerId, chosen, profile, emptyRecord());
+  if (s.turnPhase === TurnPhase.MOVE) {
+    const player = getPlayer(s, playerId);
+    const dests = getPlugin(player.villainId).locations
+      .filter(l => l.id !== player.pawnLocationId && !player.locationStates[l.id]?.isLocked);
+    if (player.skipNextMove || dests.length === 0) {
+      s = skipMove(s, playerId);
+    } else {
+      let bestDest = dests[0].id;
+      let bestHint = -Infinity;
+      for (const d of dests) {
+        const moved = movePawn(s, playerId, d.id);
+        const hint = bestActivateRollout(moved, playerId, chosen, profile, 1).val
+          + arrivalProgressCost(s, moved, playerId, chosen, profile);
+        if (hint > bestHint) { bestHint = hint; bestDest = d.id; }
+      }
+      s = movePawn(s, playerId, bestDest);
+    }
+  }
+  let score = 0;
+  if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) {
+    const run = runActivateSequence(s, playerId, chosen, profile);
+    s = run.finalState;
+    score = run.scoreSum;
+  }
+  if (s.turnPhase === TurnPhase.ACTIVATE && !s.winner) s = endActivatePhase(s);
+  if (s.turnPhase === TurnPhase.DRAW && !s.winner) s = drawCards(s, playerId);
+  return { state: s, score };
+}
+
+/**
+ * Lo que vale el FUTURO a partir de un estado con el turno propio ya terminado: el turno del
+ * rival (jugado por su propia IA, en rápido) y el siguiente turno propio. Si entre medias gana
+ * el rival, o si gano al empezar mi turno (objetivos "Empieza tu turno con…"), cuenta como una
+ * victoria/derrota real.
+ */
+function futureValue(endedState: GameState, playerId: PlayerId, profile: OpponentProfile | undefined): number {
+  let s = endedState;
+  if (s.winner) return s.winner === playerId ? FUTURE_WIN : -FUTURE_WIN;
+  const opponentId = s.players[s.currentPlayerIndex]?.id;
+  if (opponentId && opponentId !== playerId) s = quickTurn(s, opponentId, profile).state;
+  if (s.winner) return s.winner === playerId ? FUTURE_WIN : -FUTURE_WIN;
+  const mine = quickTurn(s, playerId, profile);
+  if (mine.state.winner) return mine.state.winner === playerId ? FUTURE_WIN : -FUTURE_WIN;
+  return mine.score;
+}
+
+// ─── Carrera de victoria: ¿gana el rival en su próximo turno? ─────────────────────
+//
+// Solo se usa con la alerta encendida (rival ≥ RACE_ALERT_PROGRESS, ver race.ts). No es un peso:
+// se simula el turno del rival y se mira si gana. Perder vale lo mismo que en la Fase 2
+// (−FUTURE_WIN con el descuento del turno futuro), así que solo cambia una decisión cuando de
+// verdad cambia el resultado de la partida.
+
+const RACE_LOSS = LOOKAHEAD_DISCOUNT * FUTURE_WIN;
+
+/**
+ * Con mi turno ya terminado, ¿gana el rival en su próximo turno?
+ *  · Si ya cumple un objetivo "al empezar el turno" (Maléfica, Juan), el motor lo marca al
+ *    pasarle el turno: `endedState.winner`.
+ *  · Si gana durante su turno (Garfio, Reina), se ve tras jugarlo en rápido.
+ *  · Si Maléfica/Juan acaban SU turno con el objetivo cumplido, aún me queda mi turno para
+ *    deshacerlo: se juega en rápido y, si no lo deshago, gana al empezar el suyo (mismo horizonte
+ *    que futureValue de la Fase 2).
+ */
+function opponentWinsNext(endedState: GameState, playerId: PlayerId, profile: OpponentProfile | undefined): boolean {
+  if (endedState.winner) return endedState.winner !== playerId;
+  const oppId = endedState.players[endedState.currentPlayerIndex]?.id;
+  if (!oppId || oppId === playerId) return false;
+  let s = quickTurn(endedState, oppId, profile).state;
+  if (s.winner) return s.winner !== playerId;
+  const oppPlugin = getPlugin(getPlayer(s, oppId).villainId);
+  if (!oppPlugin.winsAtTurnStart || !oppPlugin.checkWinCondition(s, oppId)) return false;
+  s = quickTurn(s, playerId, profile).state;
+  return !!s.winner && s.winner !== playerId;
+}
+
+/** Fracción de mundos en que el rival gana tras esta jugada (acabando mi turno de forma voraz).
+ *  `sampleHidden`: en la partida real se barajan la mano y los mazos del rival; dentro de una
+ *  copia ya barajada basta con un mundo. */
+function loseRateAfter(
+  afterAction: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
+  sampleHidden: boolean,
+): number {
+  const worlds = sampleHidden ? determinizations(afterAction, playerId) : [afterAction];
+  let lost = 0;
+  for (const w of worlds) {
+    if (opponentWinsNext(finishTurnGreedy(w, playerId, chosen, profile), playerId, profile)) lost++;
+  }
+  return lost / worlds.length;
+}
+
+/**
+ * Qué resolución de Destino frena al rival. Prueba las variantes en su orden (la primera es la
+ * que se habría elegido igualmente) y se queda con la de MENOR riesgo de derrota; a igual riesgo,
+ * la primera. Así solo cambia la carta/ubicación cuando eso cambia ganar o perder: comparar
+ * variantes por su valor futuro fino mete ruido (lección de la Fase 1), ganar/perder no.
+ */
+function pickFateAgainstRace(
+  variants: ScoredAction[], playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
+  sampleHidden: boolean,
+): { pick: ScoredAction; loseRate: number; tried: { label: string; loseRate: number }[] } {
+  let pick = variants[0];
+  let best = Infinity;
+  const tried: { label: string; loseRate: number }[] = [];
+  for (const v of variants.slice(0, RACE_FATE_BREADTH)) {
+    const rate = loseRateAfter(autoResolveOwnPendings(v.resultState, playerId, chosen, profile), playerId, chosen, profile, sampleHidden);
+    tried.push({ label: v.label, loseRate: rate });
+    if (rate < best - 1e-9) { pick = v; best = rate; }
+    if (best === 0) break;
+  }
+  return { pick, loseRate: best, tried };
+}
+
+/** Desglose de la puntuación de una jugada para el registro de depuración. */
+function breakdownDetail(b: ActionScoreBreakdown): Record<string, number> {
+  return {
+    progreso: b.progress,
+    impactoRival: b.enemyImpact,
+    economia: b.economy,
+    sinergiaMano: b.handSynergy,
+    preparacionVictoria: b.victoryPrep,
+    alineacionIntencion: b.intentionAlignment,
+    presionDestino: b.pressureScore,
+    colocacionAliados: b.allyPlacement,
+    ajustesCartaYSinergia: b.searchBonus,
+    ...Object.fromEntries(Object.entries(b.cardAdjustments ?? {}).map(([k, v]) => [`ajuste_${k}`, v])),
+    penalizacionInutil: b.uselessPenalty,
+    totalInmediato: b.total,
+  };
+}
+
 // ─── Elección con información oculta (Fase 1) ─────────────────────────────────────
 
 /** Identidad de una jugada independiente del azar, para reconocer "la misma jugada" en las copias
@@ -345,12 +596,23 @@ function actionKey(c: ScoredAction): string {
  * queda con la de mejor media y la busca entre las candidatas de la partida REAL. Si es Destino,
  * la resolución (qué carta y dónde) sí se elige con las cartas reales, que ya se han revelado.
  */
+/** Texto legible de una jugada a partir de su clave (para el registro de depuración). */
+function keyLabel(k: string, repOf: (k: string) => ScoredAction | undefined): string {
+  if (k.startsWith('FATE:')) return 'Destino (qué carta y dónde se elige al verlas)';
+  return repOf(k)?.label ?? k;
+}
+
 function chooseActionUnderHiddenInfo(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
-): { next: ScoredAction | null; val: number; continuation: number } {
+): { next: ScoredAction | null; val: number; continuation: number; raceRescue?: boolean } {
   const totals = new Map<string, { sum: number; contSum: number; n: number; isFate: boolean }>();
-  for (const copy of determinizations(state, playerId)) {
-    const { ranked } = rankFirstActions(copy, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+  const copies = determinizations(state, playerId);
+  const perCopy: Map<string, RankedAction>[] = [];
+  const race = raceStatus(state, playerId);
+  /** Destinos que, con la alerta encendida, frenan una victoria del rival en alguna copia. */
+  const raceRescueKeys = new Set<string>();
+  for (const copy of copies) {
+    const { ranked, all: allInCopy } = rankFirstActions(copy, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
     // Dentro de una copia, una misma jugada puede tener varias variantes (p. ej. las distintas
     // resoluciones de Destino): cuenta la mejor.
     const bestPerKey = new Map<string, RankedAction>();
@@ -358,6 +620,26 @@ function chooseActionUnderHiddenInfo(
       const k = actionKey(r.cand);
       if (!bestPerKey.has(k) || r.total > bestPerKey.get(k)!.total) bestPerKey.set(k, r);
     }
+    // Carrera: si el rival está cerca de ganar, cada casilla de Destino se representa por la
+    // resolución que le frena (si alguna lo hace), aunque no fuera de las mejor puntuadas hoy.
+    if (race.alert) {
+      const fateByKey = new Map<string, ScoredAction[]>();
+      for (const c of allInCopy) {
+        if (c.kind !== ActionType.FATE) continue;
+        const k = actionKey(c);
+        fateByKey.set(k, [...(fateByKey.get(k) ?? []), c]);
+      }
+      for (const [k, variants] of fateByKey) {
+        const current = bestPerKey.get(k)?.cand;
+        const ordered = current ? [current, ...variants.filter(v => v !== current)] : variants;
+        const { pick, loseRate } = pickFateAgainstRace(ordered, playerId, chosen, profile, false);
+        if (pick !== current && loseRate === 0) {
+          bestPerKey.set(k, { cand: pick, total: pick.breakdown.total, continuation: 0 });
+          raceRescueKeys.add(k);
+        }
+      }
+    }
+    perCopy.push(bestPerKey);
     for (const [k, r] of bestPerKey) {
       const t = totals.get(k) ?? { sum: 0, contSum: 0, n: 0, isFate: r.cand.kind === ActionType.FATE };
       t.sum += r.total; t.contSum += r.continuation; t.n++;
@@ -373,9 +655,105 @@ function chooseActionUnderHiddenInfo(
     if (beatsBest(t.isFate, mean, bestVal)) { bestKey = k; bestVal = mean; bestCont = t.contSum / t.n; }
   }
 
+  // Fase 2: las LOOKAHEAD_TOP mejores acciones y "no hacer nada más" se comparan también por lo
+  // que dejan para el turno siguiente (tras el turno del rival). Así una carta que rinde en
+  // turnos futuros (Cuervo, Reloj…) o dejar el objetivo cumplido y a salvo cuentan ya hoy.
+  // Opciones DISTINTAS: la misma carta jugada en varias ubicaciones cuenta una vez (su mejor
+  // ubicación). Si no, variantes casi iguales ("Jugar Desaparecer" en 4 sitios) llenaban los
+  // huecos y una carta como el Cuervo, que hoy puntúa algo negativo, nunca se miraba a futuro.
+  const repOf = (k: string) => perCopy.find(m => m.has(k))?.get(k)?.cand;
+  const groupOf = (k: string) => {
+    const c = repOf(k);
+    return c?.kind === ActionType.PLAY_CARD && c.cardInstId ? `PLAY:${state.allCards[c.cardInstId]?.name ?? c.cardInstId}` : k;
+  };
+  const bestPerGroup = new Map<string, { k: string; mean: number; isFate: boolean; cont: number }>();
+  for (const [k, t] of totals) {
+    const g = groupOf(k);
+    const e = { k, mean: t.sum / t.n, isFate: t.isFate, cont: t.contSum / t.n };
+    if (!bestPerGroup.has(g) || e.mean > bestPerGroup.get(g)!.mean) bestPerGroup.set(g, e);
+  }
+  const top = [...bestPerGroup.values()]
+    .sort((a, b) => b.mean - a.mean)
+    .slice(0, LOOKAHEAD_TOP);
+  // Un Destino que frena la victoria del rival se mira siempre a futuro, aunque hoy puntúe poco:
+  // es justo ahí (el turno del rival) donde se ve su valor.
+  for (const k of raceRescueKeys) {
+    const t = totals.get(k);
+    if (t && !top.some(x => x.k === k)) top.push({ k, mean: t.sum / t.n, isFate: t.isFate, cont: t.contSum / t.n });
+  }
+  if (top.length > 0) {
+    const futOf = (k: string | null) => {
+      let sum = 0;
+      copies.forEach((copy, i) => {
+        if (k === null) { sum += futureValue(stopTurn(copy, playerId), playerId, profile); return; }
+        const r = perCopy[i].get(k);
+        if (!r) return;
+        const after = autoResolveOwnPendings(r.cand.resultState, playerId, chosen, profile);
+        // Lo mejor entre seguir jugando (voraz) y parar justo después de esta acción. "No hacer
+        // nada más" se valora parando; si la acción solo se valorase con la continuación voraz, una
+        // continuación mala hundía su futuro y "parar" ganaba incluso a jugadas gratis. Partida
+        // real (2026-12-09): Maléfica en El Bosque con 1 de Poder terminó el turno sin hacer
+        // Ganar 3 (futuro: parar 42,3 · Ganar Poder y seguir 12,8).
+        const greedy = futureValue(finishTurnGreedy(after, playerId, chosen, profile), playerId, profile);
+        sum += plannerOptions.stopFloor ? Math.max(greedy, futureValue(stopTurn(after, playerId), playerId, profile)) : greedy;
+      });
+      return sum / copies.length;
+    };
+    let lookKey: string | null = null;
+    const stopFut = futOf(null);
+    let lookVal = LOOKAHEAD_DISCOUNT * stopFut;
+    let lookCont = 0;
+    let lookBase = 0;
+    const futByKey = new Map<string, number>(); // solo para el registro de depuración
+    for (const t of top) {
+      const fut = futOf(t.k);
+      futByKey.set(t.k, fut);
+      const v = t.mean + LOOKAHEAD_DISCOUNT * fut;
+      if (beatsBest(t.isFate, v, lookVal)) { lookKey = t.k; lookVal = v; lookCont = t.cont; lookBase = t.mean; }
+    }
+    if (isCapturingDecisions()) {
+      const chosenKey = lookKey;
+      logDecision(() => ({
+        fase: `Acción ${nextActionIndex()}`,
+        opciones: [
+          { opcion: 'No hacer nada más (terminar el turno)', puntuacion: LOOKAHEAD_DISCOUNT * stopFut, detalle: { valorFuturo: stopFut } },
+          ...[...totals.entries()].map(([k, t]): DecisionOption => {
+            const mean = t.sum / t.n;
+            const fut = futByKey.get(k);
+            const rep = repOf(k);
+            const detalle: Record<string, number> = {
+              ...(rep ? breakdownDetail(rep.breakdown) : {}),
+              mediaTurnoActual: mean,
+              ...(fut === undefined ? {} : { valorFuturo: fut }),
+              ...(raceRescueKeys.has(k) ? { frenaVictoriaRival: 1 } : {}),
+            };
+            return { opcion: keyLabel(k, repOf), puntuacion: fut === undefined ? mean : mean + LOOKAHEAD_DISCOUNT * fut, detalle };
+          }),
+        ],
+        elegida: chosenKey === null ? 'No hacer nada más (terminar el turno)' : keyLabel(chosenKey, repOf),
+        motivo: `${raceLabel(race)}${raceRescueKeys.size > 0 ? ' Hay un Destino que frena su victoria: se compara a futuro.' : ''}\n` + (chosenKey === null
+          ? `${top.length === 1 ? 'La única opción candidata no mejora' : `Ninguna de las ${top.length} mejores opciones mejora`} "no hacer nada más" sumando el turno siguiente (× ${LOOKAHEAD_DISCOUNT}).`
+          : `Mejor valor ${top.length === 1 ? 'de la única opción candidata' : `de las ${top.length} mejores opciones`} mirando el turno siguiente: media del turno actual en ${copies.length} copias barajadas + ${LOOKAHEAD_DISCOUNT} × valor del turno siguiente (tras el del rival).`)
+          + ' El desglose (progreso, impacto en el rival, sinergia de mano/cartas muertas, alineación con la intención…) es el de la jugada en la primera copia.',
+      }));
+    }
+    if (AI_DEBUG_TRACE) console.error(`[LOOK] todas=${[...totals.entries()].map(([k, t]) => `${k}=${(t.sum / t.n).toFixed(1)}`).join(' ; ')} | top=${top.map(t => t.k).join(',')} | futuro: parar=${stopFut.toFixed(1)} ${[...futByKey].map(([k, f]) => `${k}=${f.toFixed(1)}`).join(' ')} | elegida=${lookKey}`);
+    if (lookKey === null) return { next: null, val: 0, continuation: 0 };
+    bestKey = lookKey; bestVal = lookBase; bestCont = lookCont;
+  }
+
   // Nada puntúa positivo en ninguna copia: el último recurso de siempre (ciclar la mano con
   // Descartar) no depende del azar, se decide sobre la partida real.
-  if (!bestKey) return bestActivateRollout(state, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+  if (!bestKey) {
+    const fallback = bestActivateRollout(state, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+    logDecision(() => ({
+      fase: `Acción ${nextActionIndex()}`,
+      opciones: [],
+      elegida: fallback.next?.label ?? 'No hacer nada más (terminar el turno)',
+      motivo: 'Ninguna opción puntúa por encima de "no hacer nada" en las copias barajadas: último recurso (ciclar la mano con Descartar si se puede).',
+    }));
+    return fallback;
+  }
 
   // La jugada elegida, en la partida real. Si tiene varias variantes (Destino: qué carta revelada
   // y dónde), se elige entre las MEJORES candidatas reales (las mismas ACTIVATE_BREADTH que
@@ -391,6 +769,18 @@ function chooseActionUnderHiddenInfo(
     if (actionKey(r.cand) !== bestKey) continue;
     if (!pick || beatsBest(r.cand.kind === ActionType.FATE, r.total, pick.total)) pick = r;
   }
+  if (pick && race.alert && pick.cand.kind === ActionType.FATE) {
+    const others = all.filter(c => actionKey(c) === bestKey && c !== pick!.cand);
+    const res = pickFateAgainstRace([pick.cand, ...others], playerId, chosen, profile, true);
+    logDecision(() => ({
+      fase: 'Destino: qué carta y dónde',
+      opciones: res.tried.map(t => ({ opcion: t.label, puntuacion: -RACE_LOSS * t.loseRate, detalle: { riesgoDerrota: t.loseRate } })),
+      elegida: res.pick.label,
+      motivo: `${raceLabel(race)} Se elige la resolución con menor riesgo de que el rival gane en su próximo turno `
+        + `(simulado en ${copies.length} copias con su mano y mazos barajados); a igual riesgo, la mejor puntuada.`,
+    }));
+    return { next: res.pick, val: bestVal, continuation: bestCont, raceRescue: res.loseRate < 1 };
+  }
   if (pick) return { next: pick.cand, val: bestVal, continuation: bestCont };
   const any = all.find(c => actionKey(c) === bestKey);
   if (any) return { next: any, val: bestVal, continuation: bestCont };
@@ -403,21 +793,70 @@ function chooseActionUnderHiddenInfo(
 function runActivateSequence(
   state: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
   record?: PlanRecord,
-): { finalState: GameState; scoreSum: number; actionsCount: number } {
+): { finalState: GameState; scoreSum: number; actionsCount: number; topRulePriority: number } {
   let s = autoResolveOwnPendings(state, playerId, chosen, profile);
   let scoreSum = 0;
   let actionsCount = 0;
   let iterations = 0;
+  /** Prioridad de la regla del manual más fuerte que se cumplió en esta secuencia (0 = ninguna). */
+  let topRulePriority = 0;
   while (s.turnPhase === TurnPhase.ACTIVATE && !s.winner && iterations++ < MAX_ACTIVATE_ITERATIONS) {
-    const immediate = record ? generateAllScoredCandidates(s, playerId, chosen, profile) : null;
+    const immediate = record || isPlaybookEnabled(getPlayer(s, playerId).villainId)
+      ? generateAllScoredCandidates(s, playerId, chosen, profile) : null;
     if (record && AI_DEBUG_TRACE) {
       const pl = getPlayer(s, playerId);
       const avail = getAvailableSlotIndices(s, playerId, pl.pawnLocationId);
       console.error(`[TRACE] pawn=${pl.pawnLocationId} avail=${JSON.stringify(avail)} immediate=${immediate!.length} top=${immediate!.slice(0,3).map(c=>`${c.label}:${c.breakdown.total.toFixed(1)}`).join(',')}`);
     }
-    const { next, continuation } = record
-      ? chooseActionUnderHiddenInfo(s, playerId, chosen, profile)
-      : bestActivateRollout(s, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH);
+    // Manual de juego: si una regla del villano aplica, se hace esa jugada. Única excepción: con
+    // la alerta de carrera, si la búsqueda encuentra un Destino que frena la victoria del rival,
+    // manda el Destino (perder la partida pesa más que cualquier regla).
+    const ruled = immediate ? pickByPlaybook(s, playerId, immediate) : null;
+    let next: ScoredAction | null;
+    let continuation = 0;
+    let viaRule: PlaybookRule | null = null;
+    if (record) {
+      const searched = !ruled || raceStatus(s, playerId).alert ? chooseActionUnderHiddenInfo(s, playerId, chosen, profile) : null;
+      if (ruled && !searched?.raceRescue) {
+        next = ruled.cand;
+        viaRule = ruled.rule;
+        // Destino por una regla con la alerta de carrera: qué carta y dónde se elige por si
+        // frena la victoria del rival (simulado), no por la puntuación — esta casi no valora las
+        // Monedas que Robar a los Ricos le quita a Juan, porque son recuperables.
+        if (next.kind === ActionType.FATE && raceStatus(s, playerId).alert) {
+          const ruleNext = next;
+          const variants = [ruleNext, ...immediate!.filter(c => c !== ruleNext && c.kind === ActionType.FATE && c.slotIdx === ruleNext.slotIdx)];
+          next = pickFateAgainstRace(variants, playerId, chosen, profile, true).pick;
+        }
+      } else {
+        next = searched!.next;
+        continuation = searched!.continuation;
+      }
+    } else if (ruled) {
+      next = ruled.cand;
+      viaRule = ruled.rule;
+    } else {
+      ({ next, continuation } = bestActivateRollout(s, playerId, chosen, profile, ACTIVATE_ROLLOUT_DEPTH));
+    }
+    if (viaRule) {
+      topRulePriority = Math.max(topRulePriority, viaRule.priority);
+      if (record) {
+        const rule = viaRule;
+        const pickedLabel = next!.label;
+        logDecision(() => ({
+          fase: `Acción ${nextActionIndex()} (manual de juego)`,
+          opciones: immediate!.slice(0, 8).map(c => ({
+            opcion: c.label,
+            puntuacion: c.breakdown.total,
+            detalle: { ...breakdownDetail(c.breakdown), cumpleRegla: rule.matches(s, c, playerId) ? 1 : 0 },
+          })),
+          elegida: pickedLabel,
+          motivo: `Regla del manual "${rule.name}" (prioridad ${rule.priority}): se hace siempre que sea posible, `
+            + 'por delante de la puntuación por pesos. Entre las jugadas que la cumplen, la mejor puntuada.\n'
+            + raceLabel(raceStatus(s, playerId)),
+        }));
+      }
+    }
     if (!next) break;
     s = autoResolveOwnPendings(next.resultState, playerId, chosen, profile);
     scoreSum += next.breakdown.total;
@@ -426,7 +865,10 @@ function runActivateSequence(
       // Combo: la continuación que habilita esta acción vale bastante más que su propio delta —
       // el rollout la eligió por lo que viene DESPUÉS, no por sí sola.
       const isCombo = continuation >= COMBO_CONTINUATION_THRESHOLD;
-      record.actionsTaken.push({ label: next.label, total: next.breakdown.total, ...(isCombo ? { isCombo: true } : {}) });
+      record.actionsTaken.push({
+        label: next.label, total: next.breakdown.total,
+        ...(isCombo ? { isCombo: true } : {}), ...(viaRule ? { rule: viaRule.name } : {}),
+      });
       if (next.kind === ActionType.FATE && next.breakdown.pressureScore !== 0) {
         record.pressureSummary.push({ label: next.label, pressureScore: next.breakdown.pressureScore });
       }
@@ -446,20 +888,20 @@ function runActivateSequence(
       record.steps.push(s);
     }
   }
-  return { finalState: s, scoreSum, actionsCount };
+  return { finalState: s, scoreSum, actionsCount, topRulePriority };
 }
 
 // ─── Fase MOVE: destino con lectura del rival ──────────────────────────────────────
 
 function simulateTurnAtDest(
   state: GameState, playerId: PlayerId, dest: LocationId, chosen: IntentionDef, profile: OpponentProfile | undefined,
-): { finalState: GameState; scoreSum: number; actionsCount: number } {
+): { finalState: GameState; scoreSum: number; actionsCount: number; topRulePriority: number } {
   const moved = movePawn(state, playerId, dest);
-  const { finalState, scoreSum, actionsCount } = runActivateSequence(moved, playerId, chosen, profile);
+  const { finalState, scoreSum, actionsCount, topRulePriority } = runActivateSequence(moved, playerId, chosen, profile);
   let s = finalState;
   if (s.turnPhase === TurnPhase.ACTIVATE) s = endActivatePhase(s);
   if (s.turnPhase === TurnPhase.DRAW) s = drawCards(s, playerId);
-  return { finalState: s, scoreSum, actionsCount };
+  return { finalState: s, scoreSum, actionsCount, topRulePriority };
 }
 
 /** Amenaza del rival tras nuestro turno: su propio mejor turno posible desde su posición actual
@@ -496,7 +938,32 @@ function estimateOpponentThreat(state: GameState, opponentId: PlayerId, profile:
 function arrivalProgressCost(
   state: GameState, moved: GameState, playerId: PlayerId, chosen: IntentionDef, profile: OpponentProfile | undefined,
 ): number {
-  return quickStateValue(moved, playerId, chosen, profile) - quickStateValue(state, playerId, chosen, profile);
+  return quickStateValue(moved, playerId, chosen, profile) - quickStateValue(state, playerId, chosen, profile)
+    - KEY_CARD_LOSS * keyCardsLostOnArrival(state, moved, playerId);
+}
+
+/** Coste de perder una carta clave de la mano al llegar a un destino. Grande a propósito: la
+ *  carta clave es la que gana o abre la victoria (el Mapa de Garfio, la última Maldición...). */
+const KEY_CARD_LOSS = 50;
+
+/**
+ * Cartas clave (VillainPlugin.archetypeKeep o la carta de cierre, sin contar las muertas) que
+ * estaban en la mano y ya no están tras mover el peón — p. ej. Tic Tac, que hace descartar la
+ * mano al llegar a su ubicación. Indicación del usuario (2026-12-11): Tic Tac no paraliza, solo
+ * cuesta la mano; ir a su ubicación compensa o no según lo que se pierda. Perder cartas que no
+ * son clave no cuenta (es casi ciclar la mano), así que con una mano de relleno se puede ir.
+ */
+function keyCardsLostOnArrival(state: GameState, moved: GameState, playerId: PlayerId): number {
+  const plugin = getPlugin(getPlayer(state, playerId).villainId);
+  const keep = plugin.archetypeKeep;
+  const closing = plugin.closing?.isClosingCard;
+  if (!keep && !closing) return 0;
+  const after = new Set(getPlayer(moved, playerId).handInstIds);
+  const dead = new Set(getDeadHandCards(state, playerId));
+  return getPlayer(state, playerId).handInstIds.filter(id => {
+    const c = state.allCards[id];
+    return c && !after.has(id) && !dead.has(id) && (keep?.(state, c, playerId) || closing?.(c));
+  }).length;
 }
 
 /** Coste de llegada por debajo del cual un destino se considera "gratis" (no pierde progreso). */
@@ -567,6 +1034,17 @@ function pickMoveDestination(
   // Información oculta (Fase 1): cada destino se valora en varias copias con los mazos y la mano
   // del rival barajados, y se usa la media. El coste de llegada no depende del azar.
   const copies = determinizations(state, playerId);
+
+  // Carrera (alerta encendida): 1 si tras mi turno simulado en `dest` el rival gana en su
+  // próximo turno y ni siquiera un Destino desde ahí lo evita; 0 si no gana o si se le frena.
+  const destLoses = (copy: GameState, simFinal: GameState, dest: LocationId): number => {
+    if (!opponentWinsNext(simFinal, playerId, profile)) return 0;
+    const arrived = autoResolveOwnPendings(movePawn(copy, playerId, dest), playerId, chosen, profile);
+    if (arrived.turnPhase !== TurnPhase.ACTIVATE || arrived.winner) return 1;
+    const fates = generateAllScoredCandidates(arrived, playerId, chosen, profile).filter(c => c.kind === ActionType.FATE);
+    if (fates.length === 0) return 1;
+    return pickFateAgainstRace(fates, playerId, chosen, profile, false).loseRate;
+  };
   const hinted = dests
     .map(d => {
       const moved = movePawn(state, playerId, d.id);
@@ -578,16 +1056,22 @@ function pickMoveDestination(
     .slice(0, MOVE_BREADTH);
 
   const opponent = state.players.find(p => p.id !== playerId);
+  const race = raceStatus(state, playerId);
   const evaluated = hinted.map(({ id }) => {
     const arrivalCost = arrivalProgressCost(state, movePawn(state, playerId, id), playerId, chosen, profile);
     let scoreSum = 0;
     let threat = 0;
     let actionsCount = 0;
+    let loseRate = 0;
+    // Regla del manual que se cumple en este destino EN TODAS las copias (la mano es la misma).
+    let rulePriority = Infinity;
     for (const copy of copies) {
       const sim = simulateTurnAtDest(copy, playerId, id, chosen, profile);
       scoreSum += sim.scoreSum / copies.length;
       threat += (opponent ? estimateOpponentThreat(sim.finalState, opponent.id, profile) : 0) / copies.length;
       actionsCount = Math.max(actionsCount, sim.actionsCount);
+      if (race.alert) loseRate += destLoses(copy, sim.finalState, id) / copies.length;
+      rulePriority = Math.min(rulePriority, sim.topRulePriority);
     }
     // "Hizo algo" cuenta CUALQUIER acción real tomada (incluida Descartar para ciclar la mano,
     // que no consume una ranura de `usedActionSlotIndices` por ser una acción libre) — antes solo
@@ -596,11 +1080,25 @@ function pickMoveDestination(
     // nunca se distinguía de un destino genuinamente sin nada que hacer, y el "no hacer nada"
     // (val=0 exacto) le ganaba siempre a Descartar (val ligeramente negativo) — la IA se quedaba
     // rebotando para siempre entre ubicaciones sin salida, ignorando la única que sí progresaba.
-    return { destId: id, val: scoreSum + arrivalCost - threat * 0.4, didSomething: actionsCount > 0, scoreSum, threat, arrivalCost };
+    return {
+      destId: id, val: scoreSum + arrivalCost - threat * 0.4 - RACE_LOSS * loseRate,
+      didSomething: actionsCount > 0, scoreSum, threat, arrivalCost, loseRate,
+      rulePriority: Number.isFinite(rulePriority) ? rulePriority : 0,
+    };
   });
 
   let best = evaluated.slice().sort((a, b) => b.val - a.val)[0];
-  if (!best.didSomething) {
+  // Manual de juego: si en algún destino se puede cumplir una regla fuerte (carta clave, objetivo),
+  // se va al de la regla más prioritaria (a igual prioridad, el de mejor valor). Nunca a un destino
+  // con más riesgo de derrota que el mínimo posible (carrera), ni a uno que rompe progreso propio
+  // al llegar: pisar un Fuego Verde y volver a maldecir esa ubicación cumple "Maldición en una
+  // ubicación sin maldecir" sin ganar nada.
+  const minLose = Math.min(...evaluated.map(e => e.loseRate));
+  const steer = evaluated
+    .filter(e => e.rulePriority >= PLAYBOOK_STEERS_MOVE && e.loseRate <= minLose + 1e-9 && e.arrivalCost > -FREE_ARRIVAL_EPS)
+    .sort((a, b) => b.rulePriority - a.rulePriority || b.val - a.val)[0];
+  if (steer) best = steer;
+  else if (!best.didSomething) {
     const alt = evaluated.filter(e => e.didSomething).sort((a, b) => b.val - a.val)[0];
     if (alt && alt.val > best.val - NOOP_OVERRIDE_MARGIN) best = alt;
   }
@@ -614,8 +1112,30 @@ function pickMoveDestination(
   // Maldición es el único camino: se elige el destino CON Poder que menos cuesta (val más alto).
   // Es una regla estructural, no un peso: solo se dispara cuando la alternativa es no progresar
   // nunca más (ver regla 2 de las directrices de ajuste de IA).
-  const powerDead = findPowerDeadEndEscape(state, playerId, evaluated);
-  if (powerDead) best = powerDead;
+  // (Con la alerta de carrera, el escape nunca puede llevar a un destino con más riesgo de derrota.)
+  const powerDead = steer ? null : findPowerDeadEndEscape(state, playerId, evaluated);
+  if (powerDead && powerDead.loseRate <= best.loseRate) best = powerDead;
+  logDecision(() => ({
+    fase: 'Mover peón',
+    opciones: evaluated.map(e => ({
+      opcion: `Ir a ${locName(e.destId)}`,
+      puntuacion: e.val,
+      detalle: {
+        turnoActual: e.scoreSum,
+        // Negativo = romper progreso propio al llegar (p. ej. pisar un Fuego Verde de Maléfica).
+        costeLlegada: e.arrivalCost,
+        amenazaRival: e.threat,
+        ...(race.alert ? { riesgoDerrota: e.loseRate, penalizacionCarrera: -RACE_LOSS * e.loseRate } : {}),
+        ...(e.rulePriority > 0 ? { reglaManualPrioridad: e.rulePriority } : {}),
+      },
+    })),
+    elegida: `Ir a ${locName(best.destId)}`,
+    motivo: `${raceLabel(race)}\n` + (steer
+      ? `Manual de juego: en ${locName(steer.destId)} se cumple una regla de prioridad ${steer.rulePriority} (≥ ${PLAYBOOK_STEERS_MOVE}: carta clave u objetivo), así que se va allí aunque otro destino puntúe más.`
+      : powerDead && best === powerDead
+      ? 'Callejón sin Poder: ningún destino sin coste da Poder; se acepta perder progreso en el destino con Ganar Poder.'
+      : `Mejor valor medio en ${copies.length} copias barajadas: turno simulado + coste de llegada (pérdida de progreso propio) − 0,4 × amenaza del rival${race.alert ? ` − ${RACE_LOSS} × riesgo de que el rival gane en su próximo turno (contando el Destino que se pueda hacer allí)` : ''}${best.didSomething ? '' : ' (aunque no haga nada)'}.`),
+  }));
   if (AI_DEBUG_TRACE) {
     console.error(`[MOVE] from=${player.pawnLocationId} evaluated=${JSON.stringify(evaluated)} chosen=${best.destId}`);
   }
@@ -638,7 +1158,7 @@ export function planTurn(
 
   const { chosen, all, turnsToGoalEstimate } = chooseIntention(s, playerId, profile);
 
-  s = maybeUseRaven(s, playerId, chosen, profile, record);
+  s = maybeUseRaven(s, playerId, chosen, profile, record, true);
   s = maybeUseSherif(s, playerId, chosen, profile, record);
 
   if (s.turnPhase === TurnPhase.MOVE) {
@@ -662,6 +1182,7 @@ export function planTurn(
     record.steps.push(s);
   }
 
+  const pawnAfterMove = getPlayer(s, playerId).pawnLocationId;
   let turnScoreOptimal = 0;
   let turnScoreAchieved = 0;
 
@@ -693,6 +1214,12 @@ export function planTurn(
     turnsToGoalEstimate,
     pressureSummary: record.pressureSummary,
     riskBenefit: record.riskBenefit,
+    pensamiento: {
+      ...describeThought(state, playerId, record.actionsTaken.flatMap(a => (a.rule ? [a.rule] : [])), chosen.name),
+      muevoA: pawnAfterMove === getPlayer(state, playerId).pawnLocationId
+        ? `Me quedo en ${locName(pawnAfterMove)}` : locName(pawnAfterMove),
+      acciones: record.actionsTaken.map(a => a.label),
+    },
   };
   logTurnAudit(audit);
 

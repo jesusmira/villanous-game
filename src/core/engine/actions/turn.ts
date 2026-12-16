@@ -34,8 +34,15 @@ export function activateRaven(
   let s = state;
   const player = getPlayer(s, playerId);
   if (player.ravenUsedThisTurn) return s; // ya usado este turno
+  // Solo ANTES de mover el peón (usuario, 2026-12-15): si Maléfica mueve primero, ese turno el
+  // Cuervo se queda donde está y no hace ninguna acción.
+  if (s.turnPhase !== TurnPhase.MOVE) return s;
   const curLoc = s.allCards[ravenInstId]?.locationId;
   if (!curLoc) return s;
+  // El Cuervo tiene que MOVERSE: la carta dice "muévelo a cualquier ubicación y lleva a cabo una de
+  // las acciones disponibles" en la nueva ubicación. Quedarse donde está no permite ninguna acción
+  // (usuario, 2026-12-15). Antes se aceptaba la misma ubicación y hacía la acción allí.
+  if (targetLocationId === curLoc) return s;
 
   // Mover el Cuervo físicamente al destino.
   const fromLs = player.locationStates[curLoc];

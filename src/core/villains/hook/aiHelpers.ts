@@ -55,9 +55,15 @@ export function isPeterPanAtJollyRoger(state: GameState, player: PlayerState): b
 export function pickStarkeyHeroTarget(
   state: GameState, player: PlayerState,
 ): { heroId: CardInstId; heroLocId: LocationId } | null {
+  // Desde una ubicación bloqueada no se puede mover a nadie (p. ej. Peter Pan en el Árbol antes
+  // de jugar el Mapa).
   const pp = findPeterPan(state, player);
-  if (pp) return pp.locId === HookLocationId.JOLLY_ROGER ? null : { heroId: pp.id, heroLocId: pp.locId };
+  if (pp) {
+    if (pp.locId === HookLocationId.JOLLY_ROGER || player.locationStates[pp.locId]?.isLocked) return null;
+    return { heroId: pp.id, heroLocId: pp.locId };
+  }
   for (const [locId, ls] of Object.entries(player.locationStates)) {
+    if (ls.isLocked) continue;
     if (ls.heroCardInstIds.length > 0) return { heroId: ls.heroCardInstIds[0], heroLocId: locId };
   }
   return null;

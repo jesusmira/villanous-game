@@ -14,7 +14,7 @@ import { shuffle } from '../../utils/shuffle';
 import { getCoveredSlotIndices } from '../../engine/slotHelpers';
 import { canPlaceCardFromHand, canVanquishFree } from '../../engine/RuleEngine';
 import { fireHeroDefeated } from '../../engine/actions/_helpers';
-import { vanquishFree } from '../../engine/actions/play';
+import { vanquishFree, checkAllyConditions } from '../../engine/actions/play';
 
 // ─── CONDITION HANDLERS ───────────────────────────────────────────────────────
 
@@ -79,10 +79,16 @@ function handleObsesion(s: GameState, reactingPlayerId: PlayerId, ctx: Condition
   s = updatePlayer(s, reactingPlayerId, { fateDeckInstIds: fateDeck, fateDiscardInstIds: fateDiscard });
 
   if (foundHeroId) {
-    const opponentId = s.players.find(p => p.id !== reactingPlayerId)!.id;
-    if (ctx.playHero && ctx.targetLocationId) {
-      const locState = getPlayer(s, opponentId).locationStates[ctx.targetLocationId];
-      s = updateLocationState(s, opponentId, ctx.targetLocationId, {
+    // Carta física (foto del usuario, 2026-12-14): "Revela cartas de la parte superior de TU mazo
+    // de Destino hasta revelar un Héroe. Juega o descarta ese Héroe. Descarta el resto." El Héroe
+    // va al Reino de Garfio (antes se jugaba, por error, en el del rival). Sirve para buscar a
+    // Peter Pan, que al ser revelado se juega solo en el Árbol del Ahorcado (hook_peter_pan_reveal).
+    s = runEffects(s, foundHeroId, 'ON_FATE_REVEAL', { actingPlayerId: reactingPlayerId, cardInstId: foundHeroId });
+    if (s.allCards[foundHeroId]?.locationId) {
+      s = addLog(s, `Obsesión: ${s.allCards[foundHeroId]?.name} revelado y jugado.`);
+    } else if (ctx.playHero && ctx.targetLocationId) {
+      const locState = getPlayer(s, reactingPlayerId).locationStates[ctx.targetLocationId];
+      s = updateLocationState(s, reactingPlayerId, ctx.targetLocationId, {
         heroCardInstIds: [...locState.heroCardInstIds, foundHeroId],
       });
       s = updateCard(s, foundHeroId, { locationId: ctx.targetLocationId });
@@ -91,8 +97,8 @@ function handleObsesion(s: GameState, reactingPlayerId: PlayerId, ctx: Condition
         cardInstId: foundHeroId,
         targetLocationId: ctx.targetLocationId,
       });
-      s = addLog(s, `Obsesión: ${s.allCards[foundHeroId]?.name} jugado en el Reino de ${getPlayer(s, opponentId).name}.`);
-      const obsLocAfter = getPlayer(s, opponentId).locationStates[ctx.targetLocationId];
+      s = addLog(s, `Obsesión: ${s.allCards[foundHeroId]?.name} jugado en el Reino de ${getPlayer(s, reactingPlayerId).name}.`);
+      const obsLocAfter = getPlayer(s, reactingPlayerId).locationStates[ctx.targetLocationId];
       for (const cId of [...obsLocAfter.villainCardInstIds]) {
         s = runEffects(s, cId, 'ON_HERO_PLAYED_HERE', {
           actingPlayerId: reactingPlayerId,
@@ -233,6 +239,19 @@ export function resolveCuervo(
       });
       if (card.cardType === CardType.EFFECT || card.cardType === CardType.CONDITION) {
         s = discardCardFromKingdom(s, params.cardInstId);
+      }
+      // JUGAR un Aliado con el Cuervo es jugarlo: dispara lo mismo que Jugar Carta normal (p. ej.
+      // Sueño Sin Sueños se descarta). MOVER el Cuervo o un Aliado ya jugado no dispara nada.
+      if (card.cardType === CardType.ALLY) {
+        const locAfter = getPlayer(s, playerId).locationStates[params.targetLocationId];
+        for (const cId of [...locAfter.villainCardInstIds]) {
+          if (cId === params.cardInstId) continue;
+          s = runEffects(s, cId, 'ON_ALLY_PLACED', {
+            actingPlayerId: playerId, cardInstId: cId,
+            targetCardInstId: params.cardInstId, targetLocationId: params.targetLocationId,
+          });
+        }
+        s = checkAllyConditions(s, playerId);
       }
       break;
     }

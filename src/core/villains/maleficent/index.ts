@@ -5,6 +5,7 @@ import { effects } from './effects';
 import { locations, villainCardDefs, fateCardDefs } from './cards';
 import { conditionHandlers } from './resolvers';
 import { intentions, deadCards, structuralThreats, aiWeights } from './intentions';
+import { playbook, playbookAvoid, archetypeKeep, closing, heroMatters, powerReserve, ravenCycle } from './playbook';
 
 function checkWinCondition(state: GameState, playerId: PlayerId): boolean {
   const player = getPlayer(state, playerId);
@@ -46,4 +47,14 @@ export const maleficentPlugin: VillainPlugin = {
   deadCards,
   structuralThreats,
   aiWeights,
+  playbook,
+  playbookAvoid,
+  // Arquetipo combo (2026-12-15): ciclar la mano buscando Maldiciones. Medido vs Juan (10
+  // partidas): rondas medias 35,7 → 27,4, turnos vacíos 2,8 % → 0 %, llega al combo de cierre.
+  archetype: 'combo',
+  archetypeKeep,
+  closing,
+  heroMatters,
+  powerReserve,
+  ravenCycle,
 };

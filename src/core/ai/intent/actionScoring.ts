@@ -10,10 +10,11 @@ import type { AIContext, ActionCandidate, ActionScoreBreakdown, IntentionDef, Sc
 import { buildAIContext } from './context';
 import { lerpCurve } from './curve';
 import { getEffectiveStrength } from '../../engine/stateHelpers';
+import { getCoveredSlotIndices } from '../../engine/slotHelpers';
 import { activateCard } from '../../engine/GameEngine';
 import { resolveCuervo } from '../../engine/PendingStateResolver';
 import { chooseCuervoAction } from './legalMoves';
-import { getEffectDef } from '../../villains/registry';
+import { getEffectDef, getPlugin } from '../../villains/registry';
 import { CardDefPrefix } from '../../villains/effectIds';
 import { findPeterPan } from '../../villains/hook/aiHelpers';
 import { HookLocationId } from '../../villains/hook/cards';
@@ -179,6 +180,40 @@ const EXTRA_SLOT_VALUE: Record<string, number> = {
  *  no tenían NINGUNA razón estructural para jugarse (cuestan Poder, no afectan ningún otro
  *  término existente) y se quedaban en mano indefinidamente. Solo cuenta el primero de cada tipo
  *  por ubicación (duplicados no añaden ranuras útiles nuevas). */
+/** ¿Llegar a esta ubicación tiene castigo? (un Héroe con efecto al llegar el peón, p. ej. Tic Tac:
+ *  descartar la mano). Una casilla extra allí solo se usa pagando ese castigo. */
+function arrivalPunished(ctx: AIContext, locId: string): boolean {
+  return (ctx.player.locationStates[locId]?.heroCardInstIds ?? []).some(h =>
+    (ctx.state.allCards[h]?.effectIds ?? []).some(e => getEffectDef(e)?.trigger === EffectTrigger.ON_PAWN_ARRIVES));
+}
+
+/**
+ * Valor de una casilla extra de Vencer (Cañón de Garfio). Vencer puede derrotar a CUALQUIER Héroe
+ * del Reino desde cualquier casilla de Vencer (RuleEngine.canVanquishFree), así que su valor
+ * depende de si es la única forma de Vencer, no de que haya un Héroe en esa ubicación. Partida
+ * real (2026-12-11): Garfio pagó 2 por un Cañón en la Laguna de Tic Tac con el Jolly Roger (que ya
+ * tiene Vencer) libre — inútil: usarlo obligaba a descartar la mano al llegar.
+ *  · 0 si la ubicación ya tiene Vencer propio o si llegar allí tiene castigo (Tic Tac);
+ *  · 0 si el villano tiene otra casilla de Vencer libre (el Jolly Roger): el Cañón no aporta
+ *    nada que no tenga ya (indicación del usuario, 2026-12-11);
+ *  · VANQUISH_WITH_HERO si todas las demás casillas de Vencer están tapadas o bloqueadas (es su
+ *    única forma de Vencer) y hay Héroes en el Reino; VANQUISH_EMPTY si no hay Héroes.
+ */
+function extraVanquishValue(ctx: AIContext, locId: string): number {
+  const locs = getPlugin(ctx.player.villainId).locations;
+  const nativeIdx = (id: string) => (locs.find(l => l.id === id)?.actions ?? [])
+    .flatMap((a, i) => (a.type === ActionType.VANQUISH ? [i] : []));
+  if (nativeIdx(locId).length > 0 || arrivalPunished(ctx, locId)) return 0;
+  const otherFreeVanquish = locs.some(l => {
+    if (l.id === locId || ctx.player.locationStates[l.id]?.isLocked) return false;
+    const covered = new Set(getCoveredSlotIndices(ctx.state, ctx.player.id, l.id));
+    return nativeIdx(l.id).some(i => !covered.has(i));
+  });
+  if (otherFreeVanquish) return 0;
+  const heroesInRealm = ctx.locations.some(l => l.heroStrength > 0);
+  return heroesInRealm ? EXTRA_SLOT_VALUE.VANQUISH_WITH_HERO : EXTRA_SLOT_VALUE.VANQUISH_EMPTY;
+}
+
 function extraSlotValue(ctx: AIContext): number {
   return ctx.locations.reduce((sum, l) => {
     const seenTypes = new Set<string>();
@@ -188,7 +223,7 @@ function extraSlotValue(ctx: AIContext): number {
       const slotType = c.grantsActionSlot.type;
       if (seenTypes.has(slotType)) return t;
       seenTypes.add(slotType);
-      if (slotType === 'VANQUISH') return t + (l.heroStrength > 0 ? EXTRA_SLOT_VALUE.VANQUISH_WITH_HERO : EXTRA_SLOT_VALUE.VANQUISH_EMPTY);
+      if (slotType === 'VANQUISH') return t + extraVanquishValue(ctx, l.id);
       if (slotType === 'GAIN_POWER') return t + EXTRA_SLOT_VALUE.GAIN_POWER;
       if (slotType === 'MOVE_HERO') return t + EXTRA_SLOT_VALUE.MOVE_HERO;
       return t + EXTRA_SLOT_VALUE.OTHER;
@@ -611,12 +646,15 @@ export function scoreAction(
   const structuralThreatBonus = computeStructuralThreatBonus(ctxBefore, ctxAfter, candidate);
   // computeJollyRogerGarrisonBonus pondera por 'objective' (como progress/victoryPrep): es
   // preparación directa del objetivo de victoria (Vencer a PP en JR), no remoción de amenazas.
-  const searchBonus = computeSearchBonus(ctxBefore, candidate) * villainWeights.fateWeight
-    + structuralThreatBonus * villainWeights.heroRemovalWeight
-    + computeFuegoVerdeSealPenalty(ctxBefore, candidate)
-    + computeSelvaFragilityPenalty(ctxBefore, candidate)
-    + computeActivationPotentialBonus(ctxAfter, candidate)
-    + computeJollyRogerGarrisonBonus(ctxBefore, ctxAfter) * villainWeights.objectiveWeight;
+  const adjustmentParts: Record<string, number> = {
+    busquedaPeterPan: computeSearchBonus(ctxBefore, candidate) * villainWeights.fateWeight,
+    bloqueanteEstructural: structuralThreatBonus * villainWeights.heroRemovalWeight,
+    sellarFuegoVerde: computeFuegoVerdeSealPenalty(ctxBefore, candidate),
+    fragilidadSelva: computeSelvaFragilityPenalty(ctxBefore, candidate),
+    activacionFutura: computeActivationPotentialBonus(ctxAfter, candidate),
+    guarnicionJollyRoger: computeJollyRogerGarrisonBonus(ctxBefore, ctxAfter) * villainWeights.objectiveWeight,
+  };
+  const searchBonus = Object.values(adjustmentParts).reduce((a, b) => a + b, 0);
 
   // structuralThreatBonus > 0 cubre el caso de un salto INTERMEDIO hacia la amenaza (acerca un
   // Aliado sin llegar a reunir fuerza suficiente todavía): vanquishableCount no sube ese turno
@@ -640,12 +678,16 @@ export function scoreAction(
     ? -preliminaryTotal
     : 0;
   const searchBonusWithFloor = searchBonus + structuralUtilityFloor;
+  const cardAdjustments: Record<string, number> = {};
+  for (const [k, v] of Object.entries({ ...adjustmentParts, sueloObjetoEstructural: structuralUtilityFloor })) {
+    if (v !== 0) cardAdjustments[k] = v;
+  }
 
   const total = preliminaryTotal + structuralUtilityFloor;
 
   const breakdown: ActionScoreBreakdown = {
     progress, enemyImpact, economy, handSynergy, victoryPrep, intentionAlignment,
-    pressureScore, allyPlacement, searchBonus: searchBonusWithFloor, uselessPenalty, total,
+    pressureScore, allyPlacement, searchBonus: searchBonusWithFloor, cardAdjustments, uselessPenalty, total,
   };
   return { ...candidate, breakdown };
 }

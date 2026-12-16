@@ -181,6 +181,24 @@ export function GameBoard({ state }: Props) {
   const [replayHeld, setReplayHeld]         = useState(false);
   // Nº de animaciones de carta en curso (vuelos, Efecto ardiendo): la reproducción las espera.
   const cardAnimRef = useRef(0);
+  // Retiene la reproducción mientras dura una animación. Devuelve la función que la libera: es
+  // idempotente y se llama sola a los `maxMs` por si la animación nunca termina (pestaña oculta,
+  // capa sustituida por otra antes de acabar…). Bug 2026-12-15: dos cartas ardiendo seguidas
+  // (Wendy derrotada y Malicia sobre los Guardias) sustituían la capa de brasas; el contador subía
+  // dos veces y bajaba una, y la reproducción de la IA se quedaba parada para siempre.
+  const holdReplay = (maxMs = 4000) => {
+    let done = false;
+    cardAnimRef.current += 1;
+    const release = () => {
+      if (done) return;
+      done = true;
+      cardAnimRef.current = Math.max(0, cardAnimRef.current - 1);
+    };
+    setTimeout(release, maxMs);
+    return release;
+  };
+  const vanishReleaseRef = useRef<(() => void) | null>(null);
+  const burnReleaseRef = useRef<(() => void) | null>(null);
   const guideOpen = guide !== null;
   // Sonido de libro al abrir/cerrar la Guía o las Reglas (se abran desde donde se abran).
   const prevGuideOpenRef = useRef(guideOpen);
@@ -314,7 +332,8 @@ export function GameBoard({ state }: Props) {
             && (c.cardType === CardType.EFFECT || c.cardType === CardType.ITEM)
             && lines.some(l => l.startsWith(`${c.name} jugado contra `)));
         if (playedEffect) {
-          cardAnimRef.current += 1;
+          burnReleaseRef.current?.(); // la capa anterior se sustituye: ya no avisará al acabar
+          burnReleaseRef.current = holdReplay();
           setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: playedEffect }));
           break;
         }
@@ -496,7 +515,7 @@ export function GameBoard({ state }: Props) {
     const sameGame = displayedState.log.length >= prevLogLenRef.current;
     if (prevBoard && sameGame) {
       const actor = displayedState.players[displayedState.currentPlayerIndex];
-      const startAnim = () => { cardAnimRef.current += 1; return () => { cardAnimRef.current -= 1; }; };
+      const startAnim = () => holdReplay();
       const elOf = (id: string) => document.querySelector<HTMLElement>(`[data-player-board] [data-inspect-id="${id}"]`);
       const added = [...board.keys()].filter(id => !prevBoard.has(id));
 
@@ -553,7 +572,8 @@ export function GameBoard({ state }: Props) {
         }
       }
       if (items.length > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        cardAnimRef.current += 1;
+        vanishReleaseRef.current?.(); // la capa anterior se sustituye: ya no avisará al acabar
+        vanishReleaseRef.current = holdReplay();
         // Al siguiente fotograma (no dentro del propio efecto de diseño): las posiciones ya
         // están guardadas en `items`.
         requestAnimationFrame(() => setVanishing(v => ({ key: (v?.key ?? 0) + 1, items })));
@@ -753,9 +773,11 @@ export function GameBoard({ state }: Props) {
   const ravenDropHighlights = ((): Record<string, { playState: PlayState; cost: number }> | undefined => {
     if (!dragRavenId || !isHumanTurn) return undefined;
     const p = displayedState.players[displayedState.currentPlayerIndex];
+    // El Cuervo tiene que moverse a OTRA ubicación para actuar (igual que el Sheriff, abajo).
+    const ravenLocId = displayedState.allCards[dragRavenId]?.locationId;
     const result: Record<string, { playState: PlayState; cost: number }> = {};
     for (const loc of ap.plugin.locations) {
-      if (!p.locationStates[loc.id]?.isLocked) {
+      if (loc.id !== ravenLocId && !p.locationStates[loc.id]?.isLocked) {
         result[loc.id] = { playState: 'valid', cost: 0 };
       }
     }
@@ -1192,7 +1214,8 @@ export function GameBoard({ state }: Props) {
               style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
               onAnimationEnd={i === vanishing.items.length - 1 ? (e => {
                 if (e.animationName !== 'vanish-burn') return;
-                cardAnimRef.current = Math.max(0, cardAnimRef.current - 1);
+                vanishReleaseRef.current?.();
+                vanishReleaseRef.current = null;
                 setVanishing(null);
               }) : undefined}>
               <CardComponent card={card} state={displayedState} sizeClassName="card-size-fill" />
@@ -1210,7 +1233,8 @@ export function GameBoard({ state }: Props) {
           <div className="effect-burn-card"
             onAnimationEnd={e => {
               if (e.animationName !== 'effect-burn') return;
-              cardAnimRef.current = Math.max(0, cardAnimRef.current - 1);
+              burnReleaseRef.current?.();
+              burnReleaseRef.current = null;
               setBurnCard(null);
             }}>
             <CardComponent card={burnCard.card} state={displayedState} sizeClassName="card-size-stage" />
@@ -1329,7 +1353,7 @@ export function GameBoard({ state }: Props) {
               selectedCardId={selectedCardId}
               onActionSlotClick={isActing  ? ap.handleSlotClick  : undefined}
               onLocationClick={
-                isMoving ? (locId) => ap.store.doMovePawn(locId) :
+                isMoving ? (locId) => { if (movableLocIds?.includes(locId)) ap.store.doMovePawn(locId); } :
                 (state.trampaActive && isHumanTurn && dragAllyForTrampaId) ? (locId) => handleTrampaDrop(locId) :
                 (state.pendingFate && isFateTgt) ? (locId) => handleFateDrop(locId) :
                 (isActive && state.turnPhase === TurnPhase.ACTIVATE && selectedCardId)

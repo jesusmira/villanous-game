@@ -6,6 +6,7 @@ import { createInitialState, movePawn, gainPower, playCard, vanquish,
   discardFromHand, endActivatePhase, drawCards, skipMove, resolveAuroraHero,
   revertToActivate, activateRaven, activateSherif, payToDiscardItem,
 } from '../core/engine/GameEngine';
+import { canMovePawn } from '../core/engine/RuleEngine';
 import {
   resolveCondition, resolveCuervo, resolveDemosles, resolveJaqueca,
   resolveTrampaMove, resolveTrampaVanquish, skipTrampa,
@@ -15,13 +16,10 @@ import {
 import { startSession, recordAction, recordAITurn, abortSession } from './history/recorder';
 import { getActiveProfile, refreshActiveProfile } from './history/profileCache';
 import { reportAIAnomaly } from './history/liveDebug';
-import type { TurnAudit } from '../core/ai/intent/types';
+import { isAIDebugEnabled, recordAIDebugTurn } from '../lib/aiDebug';
 
-interface AIWorkerResponse {
-  final: GameState;
-  steps: GameState[];
-  audit?: TurnAudit;
-}
+// Misma forma que la respuesta del worker (incluye `decisions` en modo depuración).
+type AIWorkerResponse = import('../core/ai/aiWorker').AIWorkerResponse;
 
 interface GameStore {
   state: GameState | null;
@@ -125,7 +123,7 @@ let pendingAIInput: GameState | null = null;
 
 function dispatchAI(next: GameState): Partial<GameStore> {
   pendingAIInput = next;
-  aiWorker.postMessage({ state: next, profile: getActiveProfile() });
+  aiWorker.postMessage({ state: next, profile: getActiveProfile(), debug: isAIDebugEnabled() });
   return { state: next, aiReplayQueue: [], isAIThinking: true };
 }
 
@@ -170,6 +168,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state } = get();
     if (!state) return;
     const playerId = state.players[state.currentPlayerIndex].id;
+    // Las reglas obligan a ir a otra ubicación no bloqueada. La IA ya genera solo movimientos
+    // legales; esta comprobación cierra la vía humana (antes el clic en la ubicación actual
+    // "movía" el peón a donde ya estaba y evitaba pisar un Fuego Verde).
+    if (!canMovePawn(state, playerId, locationId).valid) return;
     const next = movePawn(state, playerId, locationId);
     recordAction(state, next, playerId, 'MOVE_PAWN', { locationId });
     set(needsAIProcessing(next) ? dispatchAI(next) : { state: next });
@@ -486,6 +488,8 @@ aiWorker.onmessage = (e: MessageEvent<AIWorkerResponse>) => {
   if (import.meta.env.DEV && e.data.audit) {
     console.debug('[AI Audit]', e.data.audit);
   }
+  // Modo depuración (?debug=true): justo antes de aplicar y mostrar las jugadas de la IA.
+  if (aiInput) recordAIDebugTurn(aiInput, e.data);
   useGameStore.setState({
     state: e.data.final,
     aiReplayQueue: e.data.steps,

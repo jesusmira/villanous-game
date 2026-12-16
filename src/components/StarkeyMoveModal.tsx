@@ -22,7 +22,8 @@ export function StarkeyMoveModal({ state, playerId, cardName, onConfirm, onSkip,
   const plugin = getPlugin(player.villainId);
   const [heroId, setHeroId] = useState<CardInstId | null>(null);
 
-  const heroEntries = Object.entries(player.locationStates).flatMap(
+  // Desde una ubicación bloqueada (el Árbol del Ahorcado antes del Mapa) no se puede mover a nadie.
+  const heroEntries = Object.entries(player.locationStates).filter(([, ls]) => !ls.isLocked).flatMap(
     ([locId, ls]) => ls.heroCardInstIds.map(id => ({ id, locId })),
   );
   const heroLocId = heroId ? heroEntries.find(h => h.id === heroId)?.locId : undefined;

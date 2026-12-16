@@ -11,7 +11,7 @@ import {
 import { getActionAtSlot } from '../slotHelpers';
 import { checkConditions, firePawnArrivalIfMoved, fireHeroDefeated } from './_helpers';
 
-function checkAllyConditions(state: GameState, playerId: PlayerId): GameState {
+export function checkAllyConditions(state: GameState, playerId: PlayerId): GameState {
   let s = state;
   const allies = Object.values(getPlayer(s, playerId).locationStates)
     .flatMap(ls => ls.villainCardInstIds)
@@ -206,7 +206,9 @@ export function moveItemAlly(
   s = moveAttachedItems(s, cardInstId, targetLocationId);
   s = { ...s, usedActionSlotIndices: [...s.usedActionSlotIndices, slotIndex] };
   s = addLog(s, `${card.name} movido/a a ${locName(targetLocationId)}.`);
-  if (getPlayer(s, playerId).pawnLocationId === targetLocationId) {
+  // Una Maldición que llega a la ubicación de Maléfica NO es "Maléfica se mueve allí": Fuego Verde
+  // solo se descarta si es ella la que se mueve (ver mal_fuego_verde_effect).
+  if (card.cardType !== CardType.CURSE && getPlayer(s, playerId).pawnLocationId === targetLocationId) {
     s = runEffects(s, cardInstId, 'ON_PAWN_ARRIVES', { actingPlayerId: playerId, cardInstId, targetLocationId });
   }
   return s;

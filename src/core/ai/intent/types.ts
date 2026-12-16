@@ -3,7 +3,7 @@
 // por villano, cada una con nombre y evaluate(ctx)) → Planificador (elige la intención
 // del turno y busca la secuencia de acciones que mejor la sirve) → Auditor (registra
 // qué se decidió y por qué).
-import type { ActionType, CardInstId, GameState, LocationId, PlayerId, PlayerState, VillainPlugin } from '../../types';
+import type { ActionType, CardInst, CardInstId, GameState, LocationId, PlayerId, PlayerState, VillainPlugin } from '../../types';
 import type { OpponentProfile } from '../opponentModel';
 
 // ─── Contexto ─────────────────────────────────────────────────────────────────────
@@ -174,6 +174,52 @@ export interface IntentionSummary {
 
 export type ActionKind = ActionType | 'PAY_TO_DISCARD';
 
+/**
+ * Regla del manual de juego de un villano (ver playbook.ts): una jugada que se hace SIEMPRE que
+ * sea posible, sin pasar por la suma de pesos. Si varias reglas aplican, gana la de mayor
+ * `priority`; entre varias jugadas de la misma regla, la mejor puntuada.
+ */
+/**
+ * Plan de cierre del villano (2026-12-09): cómo se remata la partida. Trazas IA-vs-IA de 30-50
+ * rondas mostraron a la Reina con el Reino cubierto en la ronda 6 pero 0 de Poder para "Efectúa
+ * el tiro" (cuesta 4) durante 8 turnos, hasta descartarlo; y a Juan gastando de 9 a 0 de Poder
+ * en Aliados y Condiciones con 20 como objetivo. En fase de cierre el manual común manda ganar
+ * Poder, prohíbe gastarlo por debajo del objetivo y nunca descarta la carta de cierre.
+ */
+export interface ClosingPlan {
+  /** Poder que hay que reunir para cerrar, o null si aún no se está en fase de cierre. */
+  powerTarget: (state: GameState, me: PlayerId) => number | null;
+  /** La carta que remata: nunca se descarta (esté o no en fase de cierre). */
+  isClosingCard?: (card: CardInst) => boolean;
+  /** Gastos que se permiten aunque dejen el Poder por debajo del objetivo (p. ej. reforzar). */
+  allowSpend?: (before: GameState, cand: ScoredAction, me: PlayerId) => boolean;
+}
+
+/** ¿Le estorba de verdad este Héroe (de su propio mazo de Destino) al villano `me`? Los que no,
+ *  solo tapan casillas: se ignoran salvo que tapen una que se necesita (ver playbook.ts). */
+export type HeroMatters = (state: GameState, hero: CardInst, me: PlayerId) => boolean;
+
+export interface PlaybookRule {
+  id: string;
+  /** Texto legible para el registro de depuración ("Carta clave: Mapa de Nunca Jamás"). */
+  name: string;
+  /** Mayor primero. ≥ PLAYBOOK_STEERS_MOVE (playbook.ts) también decide a dónde moverse. */
+  priority: number;
+  /** ¿Es esta jugada candidata la que pide la regla? `before` = estado antes de hacerla; la
+   *  candidata trae su estado resultante (`cand.resultState`) y su puntuación (`cand.breakdown`). */
+  matches: (before: GameState, cand: ScoredAction, me: PlayerId) => boolean;
+}
+
+/**
+ * Arquetipo de juego de un villano (lenguaje de juegos de cartas, propuesta del usuario
+ * 2026-12-05). Decide cómo se comportan unas reglas comunes del manual (ver playbook.ts):
+ * - aggro / combo: cicla la mano (descarta todo lo que no sea una carta clave), solo pelea contra
+ *   Héroes que de verdad estorban y guarda el Destino para cuando el rival se acerca a ganar.
+ * - control: Destino siempre que pueda tapar una casilla de Destino del rival.
+ * - midrange: sin reglas extra (decide la puntuación).
+ */
+export type Archetype = 'aggro' | 'combo' | 'control' | 'midrange';
+
 export interface ActionCandidate {
   kind: ActionKind;
   slotIdx?: number;
@@ -207,6 +253,9 @@ export interface ActionScoreBreakdown {
    *  (corte de mazo), y puntuar solo por ese muestreo puntual las infravalora la mitad de las
    *  veces por pura mala suerte. 0 para cualquier otra candidata. */
   searchBonus: number;
+  /** Desglose de `searchBonus` por ajuste concreto de carta/sinergia (solo los distintos de 0),
+   *  para el registro de depuración. No se suma aparte: ya está incluido en `searchBonus`. */
+  cardAdjustments?: Record<string, number>;
   uselessPenalty: number;
   total: number;
 }
@@ -224,6 +273,8 @@ export interface AuditedAction {
    *  delta era mediocre/negativo, pero abre una secuencia de más valor) — combo detectado por el
    *  propio rollout recursivo, no una lista de combos hardcodeada. */
   isCombo?: boolean;
+  /** Regla del manual de juego que decidió esta acción (si la hubo, ver playbook.ts). */
+  rule?: string;
 }
 
 /** Una colocación de héroe rival vía Destino con presión acumulada > 0 (ver `pressureScore` en
@@ -259,4 +310,13 @@ export interface TurnAudit {
   /** Héroes rivales colocados este turno vía Destino con presión acumulada > 0. */
   pressureSummary: PressurePlacement[];
   riskBenefit: RiskBenefitSummary;
+  /** Protocolo pre-turno en texto (regla de la guía, filtro de mano, evaluación de la partida,
+   *  a dónde se movió y qué hizo). Solo informativo, para leer las partidas exportadas. */
+  pensamiento?: {
+    regla: string;
+    mano: string;
+    evaluacion: string;
+    muevoA: string;
+    acciones: string[];
+  };
 }

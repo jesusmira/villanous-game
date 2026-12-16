@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "quickcheck": "tsx scripts/quickcheck.ts",
     "test:watch": "vitest",
     "images:upload": "tsx scripts/optimize-upload.ts",
     "audio:upload": "tsx scripts/upload-audio.ts",

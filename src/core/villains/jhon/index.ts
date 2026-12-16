@@ -4,6 +4,7 @@ import { effects } from './effects';
 import { locations, villainCardDefs, fateCardDefs, JhonLocationId } from './cards';
 import { conditionHandlers, onVanquish, onHeroDiscarded } from './resolvers';
 import { intentions, deadCards, structuralThreats, aiWeights } from './intentions';
+import { playbook, closing, heroMatters } from './playbook';
 
 // ── Win condition ─────────────────────────────────────────────────────────────
 /** "Empieza tu turno con al menos 20 Monedas de Poder": el momento lo controla winsAtTurnStart
@@ -43,4 +44,7 @@ export const jhonPlugin: VillainPlugin = {
   deadCards,
   structuralThreats,
   aiWeights,
+  playbook,
+  closing,
+  heroMatters,
 };

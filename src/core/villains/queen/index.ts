@@ -4,6 +4,7 @@ import { effects, QUEEN_SHOT_SUCCESSFUL_STEP } from './effects';
 import { locations, villainCardDefs, fateCardDefs, QueenLocationId } from './cards';
 import { conditionHandlers, onHeroDiscarded } from './resolvers';
 import { intentions, deadCards, structuralThreats, aiWeights } from './intentions';
+import { playbook, playbookAvoid, closing, heroMatters, powerReserve } from './playbook';
 
 /** Nº de ubicaciones del Reino que ya tienen al menos un Postigo. */
 export function countLocationsWithWicket(player: PlayerState, allCards: GameState['allCards']): number {
@@ -49,4 +50,9 @@ export const queenPlugin: VillainPlugin = {
   deadCards,
   structuralThreats,
   aiWeights,
+  playbook,
+  closing,
+  heroMatters,
+  powerReserve,
+  playbookAvoid,
 };
