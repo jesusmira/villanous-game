@@ -113,7 +113,8 @@ export function floatPowerDelta(tile: HTMLElement, delta: number): void {
     { offset: 0.18, opacity: 1, transform: 'translate(-50%, -50%) scale(1.15)' },
     { offset: 0.35, opacity: 1, transform: 'translate(-50%, -60%) scale(1)' },
     { offset: 1, opacity: 0, transform: 'translate(-50%, -190%) scale(0.95)' },
-  ], { duration: 1500, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
+  // Más lento al ganar Poder (2026-12-17, petición del usuario: que se vea lo que recoge).
+  ], { duration: delta > 0 ? 2800 : 2000, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
   anim.onfinish = () => el.remove();
   anim.oncancel = () => el.remove();
 }
@@ -133,4 +134,117 @@ export function dealIntoHand(slot: HTMLElement, delayMs: number): void {
     { offset: 0.3, opacity: 1 },
     { translate: '0 0', opacity: 1 },
   ], { duration: 560, delay: delayMs, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'backwards' });
+}
+
+/**
+ * El peón avanza de su ubicación a la nueva en línea recta (horizontal, como al deslizarlo por la
+ * mesa), sin el salto en arco de las cartas: se levanta un poco (sombra y brillo) mientras viaja y
+ * tarda más cuanto más lejos va.
+ * Copia fija por encima de todo (el peón real, dentro de su ubicación, pasaba por detrás de las
+ * vecinas), pero su posición se recalcula EN CADA FOTOGRAMA a partir de las dos ubicaciones: así
+ * sale y llega a su sitio aunque la pantalla se desplace a la vez para seguir a la IA (con un
+ * rectángulo medido antes, salía de un sitio equivocado).
+ */
+export function slidePawn(el: HTMLElement, fromTile: HTMLElement, onDone?: () => void): boolean {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const toTile = el.closest<HTMLElement>('[data-loc-id]');
+  if (!toTile) return false;
+  const a0 = fromTile.getBoundingClientRect(), b0 = toTile.getBoundingClientRect();
+  const dist = Math.hypot(a0.left - b0.left, a0.top - b0.top);
+  if (dist < 2 || el.getBoundingClientRect().width <= 0) return false;
+
+  const ghost = el.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute('data-pawn');
+  Object.assign(ghost.style, {
+    position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', margin: '0',
+    zIndex: '300', pointerEvents: 'none', animation: 'none', willChange: 'transform',
+  });
+  document.body.appendChild(ghost);
+  el.style.visibility = 'hidden';
+  const rest = '0 0 0 1px rgba(0,0,0,0.7), 0 0 16px rgba(230,196,106,0.55), 0 4px 10px rgba(0,0,0,0.7)';
+  const lifted = '0 0 0 1px rgba(0,0,0,0.7), 0 0 30px rgba(230,196,106,0.9), 0 16px 26px rgba(0,0,0,0.75)';
+
+  const duration = Math.min(1700, 900 + dist * 0.6);
+  const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2); // ease-in-out
+  const t0 = performance.now();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    ghost.remove(); el.style.visibility = ''; onDone?.();
+  };
+  const frame = (now: number) => {
+    if (finished) return;
+    if (!el.isConnected) { finish(); return; }
+    const k = Math.min(1, (now - t0) / duration);
+    // Se levanta al principio (15 %), viaja y se posa al final (15 %).
+    const travel = ease(Math.min(1, Math.max(0, (k - 0.15) / 0.7)));
+    const lift = k < 0.15 ? k / 0.15 : k > 0.85 ? (1 - k) / 0.15 : 1;
+    const p = el.getBoundingClientRect(), a = fromTile.getBoundingClientRect(), b = toTile.getBoundingClientRect();
+    const x = p.left + (a.left - b.left) * (1 - travel);
+    const y = p.top + (a.top - b.top) * (1 - travel);
+    ghost.style.width = `${p.width}px`;
+    ghost.style.height = `${p.height}px`;
+    ghost.style.transform = `translate(${x}px, ${y}px) scale(${1 + 0.18 * lift})`;
+    ghost.style.boxShadow = lift > 0.5 ? lifted : rest;
+    if (k >= 1) { finish(); return; }
+    requestAnimationFrame(frame);
+  };
+  frame(t0);
+  // Pestaña oculta (sin fotogramas): que no se quede retenida la reproducción.
+  setTimeout(finish, duration + 1500);
+  return true;
+}
+
+/**
+ * Carta en juego que se ACTIVA (Starkey, El Reloj, un Aliado con habilidad…): brilla y da un
+ * pequeño salto en su sitio, para que se vea qué carta ha usado la IA. Anima `translate`/`scale`
+ * (no `transform`, que puede llevar el giro de Menguar). Devuelve false si no se animó.
+ */
+export function pulseActivatedCard(el: HTMLElement, onDone?: () => void): boolean {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  if (el.getBoundingClientRect().width <= 0) return false;
+  el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  const glow = 'drop-shadow(0 0 14px rgba(246,221,148,0.95)) drop-shadow(0 0 28px rgba(230,196,106,0.6)) brightness(1.25)';
+  const anim = el.animate([
+    { translate: '0 0', scale: '1', filter: 'none' },
+    { offset: 0.2, translate: '0 -14px', scale: '1.1', filter: glow },
+    { offset: 0.38, translate: '0 0', scale: '1.04', filter: glow },
+    { offset: 0.52, translate: '0 -6px', scale: '1.07', filter: glow },
+    { offset: 0.7, translate: '0 0', scale: '1.04', filter: glow },
+    { offset: 1, translate: '0 0', scale: '1', filter: 'none' },
+  ], { duration: 1400, easing: 'ease-in-out', id: 'card-activate' });
+  const done = () => onDone?.();
+  anim.onfinish = done;
+  anim.oncancel = done;
+  return true;
+}
+
+/**
+ * "+2 cartas" / "−3 descartadas" sobre la ubicación del peón de la IA: su mano no se ve, así que
+ * sin esto no sabías cuántas había robado o tirado. Mismo estilo que el Poder flotante, algo más
+ * abajo para que no se pisen si coinciden.
+ */
+export function floatHandDelta(tile: HTMLElement, text: string, kind: 'draw' | 'discard'): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = tile.getBoundingClientRect();
+  if (r.width <= 0 || r.bottom < 0 || r.top > window.innerHeight) return;
+  const el = document.createElement('div');
+  el.className = `power-float hand-float ${kind === 'draw' ? 'is-draw' : 'is-discard'}`;
+  el.setAttribute('aria-hidden', 'true');
+  el.textContent = text;
+  const icon = document.createElement('span');
+  icon.className = 'hand-float-cards';
+  el.prepend(icon);
+  Object.assign(el.style, { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height * 0.62}px` });
+  document.body.appendChild(el);
+  const anim = el.animate([
+    { opacity: 0, transform: 'translate(-50%, -30%) scale(0.6)' },
+    { offset: 0.15, opacity: 1, transform: 'translate(-50%, -50%) scale(1.12)' },
+    { offset: 0.3, opacity: 1, transform: 'translate(-50%, -55%) scale(1)' },
+    { offset: 0.75, opacity: 1, transform: 'translate(-50%, -90%) scale(1)' },
+    { offset: 1, opacity: 0, transform: 'translate(-50%, -150%) scale(0.95)' },
+  ], { duration: 2800, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
+  anim.onfinish = () => el.remove();
+  anim.oncancel = () => el.remove();
 }

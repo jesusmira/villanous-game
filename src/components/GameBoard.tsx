@@ -27,7 +27,7 @@ import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { AttachTargetModal } from './AttachTargetModal';
 import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
-import { flyCardToBoard, slideCardOnBoard, floatPowerDelta, dealIntoHand } from '../lib/cardFlight';
+import { flyCardToBoard, slideCardOnBoard, slidePawn, floatPowerDelta, dealIntoHand, pulseActivatedCard, floatHandDelta } from '../lib/cardFlight';
 import { CardComponent } from './CardComponent';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Image } from './Image';
@@ -59,6 +59,7 @@ export function GameBoard({ state }: Props) {
   // ─── Store methods ───────────────────────────────────────────────────────
   const resetGame       = useGameStore(s => s.resetGame);
   const aiReplayQueue   = useGameStore(s => s.aiReplayQueue);
+  const aiReplayBase    = useGameStore(s => s.aiReplayBase);
   // Modal "¿Quién empieza?" abierto: tapa el tablero (el reparto de la mano espera a que se cierre).
   const startRevealOpen = useGameStore(s => s.startReveal !== null);
   const doFateResolve   = useGameStore(s => s.doFateResolve);
@@ -174,6 +175,7 @@ export function GameBoard({ state }: Props) {
   // ── AI replay ────────────────────────────────────────────────────────────
   const [replayIndex, setReplayIndex]       = useState(-1);
   const replayRef = useRef(aiReplayQueue);
+  const aiTurnStartRef = useRef(false);
   // Mientras el modal "Turno de..." sigue abierto, el índice ya apunta al primer paso (para
   // que el modal siga mostrando al jugador correcto — `state` ya refleja el turno de la IA
   // COMPLETO en cuanto responde el worker, así que sin esto `displayedState` saltaba directo
@@ -222,11 +224,18 @@ export function GameBoard({ state }: Props) {
 
   useEffect(() => {
     replayRef.current = aiReplayQueue;
+    // Nuevo turno de la IA: su primer paso visible lleva la pantalla a su tablero (ver "Seguir el
+    // turno de la IA"), aunque estuvieras mirando otro sitio (p. ej. tras jugarle un Destino).
+    if (aiReplayQueue.length > 0) aiTurnStartRef.current = true;
   }, [aiReplayQueue]);
 
   // Auto-abrir cajón y limpiar selección al activar/desactivar modo descarte
   const isReplaying    = replayIndex >= 0 && replayIndex < aiReplayQueue.length;
-  const displayedState = isReplaying ? aiReplayQueue[replayIndex] : state;
+  // Con el modal "Turno de…" abierto se muestra el tablero tal como estaba ANTES del turno de la
+  // IA (2026-12-17: antes ya se veía su primer paso — mover el peón, Poder… — detrás del modal).
+  const displayedState = isReplaying
+    ? (replayHeld && replayIndex === 0 && aiReplayBase ? aiReplayBase : aiReplayQueue[replayIndex])
+    : state;
 
   useEffect(() => {
     if (replayIndex < 0 || replayIndex >= replayRef.current.length) return;
@@ -377,9 +386,14 @@ export function GameBoard({ state }: Props) {
           setFocusLocKeys(keys => ({ [hit]: (keys[hit] ?? 0) + 1 }));
         }
       }
+      // Primer paso de su turno: centrar SU tablero (con 'nearest' apenas se movía si asomaba un
+      // trozo, y te quedabas mirando el tuyo). Si ese paso no cambió nada, a su peón.
+      const turnStart = aiTurnStartRef.current;
+      aiTurnStartRef.current = false;
+      if (turnStart && !target) target = { playerId: actor.id, locId: actor.pawnLocationId };
       if (target) {
         document.querySelector(`[data-player-board="${target.playerId}"] [data-loc-id="${target.locId}"]`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+          ?.scrollIntoView({ behavior: 'smooth', block: turnStart ? 'center' : 'nearest', inline: 'center' });
       }
     }
 
@@ -510,7 +524,6 @@ export function GameBoard({ state }: Props) {
   // Peón y Poder de cada jugador en el render anterior (para animar el cambio).
   const knownHandRef  = useRef<Map<string, Set<string>>>(new Map()); // jugador → su mano la última vez que se vio
   const prevPawnRef   = useRef<Map<string, string>>(new Map());   // jugador → ubicación del peón
-  const pawnRectsRef  = useRef<Map<string, DOMRect>>(new Map());  // jugador → rectángulo del peón
   const prevPowerRef  = useRef<Map<string, number>>(new Map());   // jugador → Poder
   useLayoutEffect(() => {
     // ── Qué ha cambiado en los tableros desde el render anterior ──
@@ -543,13 +556,43 @@ export function GameBoard({ state }: Props) {
         const wasAt = prevPawnRef.current.get(p.id);
         if (wasAt && wasAt !== p.pawnLocationId) {
           const el = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-pawn]`);
-          const from = pawnRectsRef.current.get(p.id);
-          if (el && from) { const end = startAnim(); if (!slideCardOnBoard(el, from, end)) end(); }
+          const fromTile = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-loc-id="${wasAt}"]`);
+          if (el && fromTile) { const end = startAnim(); if (!slidePawn(el, fromTile, end)) end(); }
         }
         const powerBefore = prevPowerRef.current.get(p.id);
         if (powerBefore !== undefined && powerBefore !== p.power) {
           const tile = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-loc-id="${p.pawnLocationId}"]`);
           if (tile) floatPowerDelta(tile, p.power - powerBefore);
+        }
+      }
+
+      // ── La IA activa una carta en juego / roba o descarta (su mano no se ve) ──
+      {
+        const actor = displayedState.players[displayedState.currentPlayerIndex];
+        const lines = displayedState.log.slice(prevLogLenRef.current);
+        if (actor.isAI) {
+          for (const line of lines) {
+            if (!line.startsWith(`${actor.name} activa `)) continue;
+            const name = line.slice(`${actor.name} activa `.length).replace(/\.$/, '');
+            const id = Object.values(actor.locationStates).flatMap(ls => ls.villainCardInstIds)
+              .find(cid => displayedState.allCards[cid]?.name === name);
+            const el = id && document.querySelector<HTMLElement>(`[data-player-board="${actor.id}"] [data-inspect-id="${id}"]`);
+            if (el) { const end = startAnim(); if (!pulseActivatedCard(el, end)) end(); }
+          }
+        }
+        // Por nombre de cada jugador de la IA (no del jugador en turno): al robar, el turno ya ha
+        // pasado al siguiente en ese mismo paso.
+        for (const p of displayedState.players) {
+          if (!p.isAI) continue;
+          const tile = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-loc-id="${p.pawnLocationId}"]`);
+          for (const line of lines) {
+            if (!tile || !line.startsWith(`${p.name} `)) continue;
+            const rest = line.slice(p.name.length + 1);
+            let m = /^roba (\d+) carta/.exec(rest);
+            if (m && +m[1] > 0) floatHandDelta(tile, `+${m[1]} carta${m[1] === '1' ? '' : 's'}`, 'draw');
+            m = /^descarta (\d+) carta/.exec(rest);
+            if (m && +m[1] > 0) floatHandDelta(tile, `−${m[1]} descartada${m[1] === '1' ? '' : 's'}`, 'discard');
+          }
         }
       }
 
@@ -620,12 +663,6 @@ export function GameBoard({ state }: Props) {
       boardRects.set(e.dataset.inspectId!, e.getBoundingClientRect());
     });
     boardRectsRef.current = boardRects;
-    const pawnRects = new Map<string, DOMRect>();
-    document.querySelectorAll<HTMLElement>('[data-player-board] [data-pawn]').forEach(e => {
-      const owner = e.closest<HTMLElement>('[data-player-board]')?.dataset.playerBoard;
-      if (owner) pawnRects.set(owner, e.getBoundingClientRect());
-    });
-    pawnRectsRef.current = pawnRects;
     prevPawnRef.current = new Map(displayedState.players.map(p => [p.id, p.pawnLocationId]));
     prevPowerRef.current = new Map(displayedState.players.map(p => [p.id, p.power]));
     const sources = new Map<string, DOMRect>();

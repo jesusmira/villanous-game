@@ -112,7 +112,9 @@ export function PlayerBoard({ state, player, isActive, alertLocKeys, focusLocKey
                 isCurrentPawn={isPawnHere}
                 coveredSlotIndices={covered}
                 availableSlotIndices={available}
-                usedSlotIndices={isActive && isPawnHere ? state.usedActionSlotIndices : undefined}
+                // Del jugador en turno (también la IA durante la reproducción: así se ve cada
+                // acción que elige); antes solo en tu turno.
+                usedSlotIndices={isPawnHere && state.players[state.currentPlayerIndex]?.id === player.id ? state.usedActionSlotIndices : undefined}
                 hissChoiceSlotIndices={hissChoices}
                 alertKey={alertLocKeys?.[locDef.id]}
                 focusKey={focusLocKeys?.[locDef.id]}

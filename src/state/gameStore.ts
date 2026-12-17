@@ -24,6 +24,9 @@ type AIWorkerResponse = import('../core/ai/aiWorker').AIWorkerResponse;
 interface GameStore {
   state: GameState | null;
   aiReplayQueue: GameState[];
+  /** Estado justo ANTES del turno de la IA (lo que se le envió al worker): lo que se ve mientras el
+   *  modal "Turno de…" sigue abierto, para que ninguna jugada ocurra detrás del modal. */
+  aiReplayBase: GameState | null;
   isAIThinking: boolean;
   /** Índice del jugador inicial sorteado, mientras se muestra el modal de revelado. null = sin modal. */
   startReveal: number | null;
@@ -132,6 +135,7 @@ function dispatchAI(next: GameState): Partial<GameStore> {
 export const useGameStore = create<GameStore>((set, get) => ({
   state: null,
   aiReplayQueue: [],
+  aiReplayBase: null,
   isAIThinking: false,
   startReveal: null,
 
@@ -493,6 +497,7 @@ aiWorker.onmessage = (e: MessageEvent<AIWorkerResponse>) => {
   useGameStore.setState({
     state: e.data.final,
     aiReplayQueue: e.data.steps,
+    aiReplayBase: aiInput,
     isAIThinking: false,
   });
 };

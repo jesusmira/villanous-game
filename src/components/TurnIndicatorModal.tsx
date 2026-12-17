@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import type { PlayerState } from '../core/types';
 import { getPlugin } from '../core/villains/registry';
 import { ModalStage } from './shared/ModalStage';
@@ -11,12 +10,6 @@ interface Props {
 
 export function TurnIndicatorModal({ player, isOpen, onClose }: Props) {
   const plugin = getPlugin(player.villainId);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const timer = setTimeout(() => onClose(), 6000);
-    return () => clearTimeout(timer);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

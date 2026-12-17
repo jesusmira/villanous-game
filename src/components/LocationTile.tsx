@@ -10,6 +10,9 @@ import { ACTION_IMG } from './shared/actionImages';
 import { assetUrl } from '../lib/assets';
 
 /* Border color class per action type */
+/** Cuánto asoma por la derecha cada Objeto unido a un Héroe (en % del ancho de la carta). */
+const ITEM_PEEK_PCT = 30;
+
 const ACTION_BORDER: Record<string, string> = {
   GAIN_POWER:     'border-primary',
   PLAY_CARD:      'border-primary',
@@ -126,7 +129,13 @@ export function LocationTile({
   // Corazones) se renderiza aparte, en miniatura y posicionado sobre la única casilla que sigue
   // tapando, para que se vea claramente que la otra queda libre — no en la fila normal.
   const shrunkHeroCards = heroCards.filter(c => c.isShrunk);
-  const topCards       = [...heroCards.filter(c => !c.isShrunk), ...fateItemCards];
+  // Objetos de Destino UNIDOS a un Héroe de la fila: no van sueltos en la pila, sino detrás de su
+  // Héroe asomando por la derecha (Héroe delante; el 2.º Objeto detrás del 1.º, más a la derecha).
+  // Los de un Héroe Menguado o sin Héroe siguen como carta suelta de la pila, como antes.
+  const rowHeroes      = heroCards.filter(c => !c.isShrunk);
+  const itemsOfHero    = (heroId: string) => fateItemCards.filter(c => c.attachedToInstId === heroId);
+  const looseFateItems = fateItemCards.filter(c => !rowHeroes.some(h => h.instId === c.attachedToInstId));
+  const topCards       = [...rowHeroes, ...looseFateItems];
   // BOTTOM ally zone: villain deck cards only (allies, items, curses, effects)
   const allyZoneCards  = villainCards;
 
@@ -198,11 +207,16 @@ export function LocationTile({
         {topCards.length > 0 && (
           <div data-hero-layer className="absolute top-0 inset-x-0 z-30 flex justify-center pointer-events-none hiss-lift-layer"
             style={{ transform: liftTransform, paddingTop: isPile ? `${(pileCards.length - 1) * 13}px` : undefined }}>
-            <div className="relative">
+            {/* Si el Héroe de delante lleva Objetos, se corre a la izquierda la mitad de lo que
+                asoman, para que el conjunto Héroe + Objetos quede centrado. */}
+            <div className="relative" style={{
+              transform: `translateX(-${(itemsOfHero(pileCards[pileCards.length - 1].instId).length * ITEM_PEEK_PCT) / 2}%)`,
+            }}>
               {pileCards.map((card, idx) => {
                 const isHero = heroCards.includes(card);
                 const depth = pileCards.length - 1 - idx;   // 0 = la de delante
                 const isFront = depth === 0;
+                const items = isHero ? itemsOfHero(card.instId) : [];
                 return (
                   <div key={card.instId}
                     className={`pointer-events-auto ${isFront ? 'relative' : 'absolute inset-x-0 top-0'}`}
@@ -213,6 +227,26 @@ export function LocationTile({
                       filter: `brightness(${1 - depth * 0.12})`,
                     }}
                   >
+                    {/* Objetos unidos: DETRÁS del Héroe, asomando por la derecha (el 2.º detrás
+                        del 1.º, un poco más a la derecha). `isolation` para que su z-index negativo
+                        quede dentro de este Héroe y no detrás de la ubicación. */}
+                    {items.length > 0 && (
+                      <div className="absolute inset-0" style={{ isolation: 'isolate' }}>
+                        {items.map((item, k) => (
+                          <div key={item.instId} className="absolute inset-0"
+                            style={{ zIndex: items.length - k, transform: `translateX(${(k + 1) * ITEM_PEEK_PCT}%)`, filter: `brightness(${0.92 - k * 0.08})` }}>
+                            <CardComponent
+                              card={item}
+                              state={state}
+                              inspectable
+                              selected={selectedCardId === item.instId}
+                              onClick={() => (isPile ? setPileOpen(true) : onCardClick(item.instId))}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="relative" style={{ zIndex: items.length + 1 }}>
                     <CardComponent
                       card={card}
                       state={state}
@@ -224,6 +258,7 @@ export function LocationTile({
                       onDragStart={isFront && isHero && onHeroCardDragStart ? () => onHeroCardDragStart(card.instId) : undefined}
                       onDragEnd={isFront && isHero ? () => onHeroCardDragEnd?.() : undefined}
                     />
+                    </div>
                   </div>
                 );
               })}
