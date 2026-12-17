@@ -27,7 +27,7 @@ import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { AttachTargetModal } from './AttachTargetModal';
 import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
-import { flyCardToBoard, slideCardOnBoard } from '../lib/cardFlight';
+import { flyCardToBoard, slideCardOnBoard, floatPowerDelta } from '../lib/cardFlight';
 import { CardComponent } from './CardComponent';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Image } from './Image';
@@ -495,6 +495,10 @@ export function GameBoard({ state }: Props) {
   const boardRectsRef     = useRef<Map<string, DOMRect>>(new Map());     // carta → rectángulo
   const prevLogLenRef     = useRef(0);
   const flySourceRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  // Peón y Poder de cada jugador en el render anterior (para animar el cambio).
+  const prevPawnRef   = useRef<Map<string, string>>(new Map());   // jugador → ubicación del peón
+  const pawnRectsRef  = useRef<Map<string, DOMRect>>(new Map());  // jugador → rectángulo del peón
+  const prevPowerRef  = useRef<Map<string, number>>(new Map());   // jugador → Poder
   useLayoutEffect(() => {
     // ── Qué ha cambiado en los tableros desde el render anterior ──
     //   · Carta de Destino nueva: B) la juegas tú → sale de la miniatura de la pastilla de Destino;
@@ -518,6 +522,23 @@ export function GameBoard({ state }: Props) {
       const startAnim = () => holdReplay();
       const elOf = (id: string) => document.querySelector<HTMLElement>(`[data-player-board] [data-inspect-id="${id}"]`);
       const added = [...board.keys()].filter(id => !prevBoard.has(id));
+
+      // ── Peón: se desliza de la ubicación anterior a la nueva (antes saltaba de golpe) ──
+      // ── Poder: "+N"/"−N" flotando sobre la ubicación del peón de ese jugador ──
+      // (2026-12-17, petición del usuario: el Poder de la IA solo se veía en el texto de la barra.)
+      for (const p of displayedState.players) {
+        const wasAt = prevPawnRef.current.get(p.id);
+        if (wasAt && wasAt !== p.pawnLocationId) {
+          const el = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-pawn]`);
+          const from = pawnRectsRef.current.get(p.id);
+          if (el && from) { const end = startAnim(); if (!slideCardOnBoard(el, from, end)) end(); }
+        }
+        const powerBefore = prevPowerRef.current.get(p.id);
+        if (powerBefore !== undefined && powerBefore !== p.power) {
+          const tile = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-loc-id="${p.pawnLocationId}"]`);
+          if (tile) floatPowerDelta(tile, p.power - powerBefore);
+        }
+      }
 
       const newFate = added.find(id => displayedState.allCards[id]?.deck === 'FATE');
       const newVillain = actor.isAI ? added.find(id => displayedState.allCards[id]?.deck !== 'FATE') : undefined;
@@ -586,6 +607,14 @@ export function GameBoard({ state }: Props) {
       boardRects.set(e.dataset.inspectId!, e.getBoundingClientRect());
     });
     boardRectsRef.current = boardRects;
+    const pawnRects = new Map<string, DOMRect>();
+    document.querySelectorAll<HTMLElement>('[data-player-board] [data-pawn]').forEach(e => {
+      const owner = e.closest<HTMLElement>('[data-player-board]')?.dataset.playerBoard;
+      if (owner) pawnRects.set(owner, e.getBoundingClientRect());
+    });
+    pawnRectsRef.current = pawnRects;
+    prevPawnRef.current = new Map(displayedState.players.map(p => [p.id, p.pawnLocationId]));
+    prevPowerRef.current = new Map(displayedState.players.map(p => [p.id, p.power]));
     const sources = new Map<string, DOMRect>();
     document.querySelectorAll<HTMLElement>('[data-fly-source]').forEach(e => {
       sources.set(e.dataset.flySource!, e.getBoundingClientRect());
@@ -1087,18 +1116,20 @@ export function GameBoard({ state }: Props) {
         {/* Centro: ronda · villano activo · fases del turno */}
         <div className="min-w-0 flex items-center gap-2 md:gap-3 md:absolute md:left-1/2 md:-translate-x-1/2">
           <span className="hidden md:inline font-serif text-[11px] font-semibold tracking-[0.2em] uppercase text-[#e8dcc4]/70">
-            Ronda <span className="font-stats text-gold-bright">{state.roundNumber}</span>
+            Ronda <span className="font-stats text-gold-bright">{displayedState.roundNumber}</span>
           </span>
           <span className="hidden md:block w-1 h-1 rotate-45 bg-gold/70" />
           <span className="hidden sm:inline max-w-40 truncate font-narrative italic text-sm text-[#f3e2b3]">
             {currentPlayer.name}
           </span>
-          {!state.winner && (
+          {/* Ronda y fase siguen la reproducción de la IA (displayedState), como el nombre: antes
+              salían del estado final y en el turno de la IA ponía ya la ronda siguiente y "Mover". */}
+          {!displayedState.winner && (
             <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-black/40 border border-gold/25 shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)]">
               {phaseOrder.map(ph => (
                 <span key={ph}
                   className={`phase-step px-1.5 sm:px-2 md:px-2.5 py-0.5 rounded-full font-stats text-[8px] sm:text-[9px] md:text-[10px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.14em] ${
-                    state.turnPhase === ph ? 'is-current' : 'text-on-surface-variant/45'
+                    displayedState.turnPhase === ph ? 'is-current' : 'text-on-surface-variant/45'
                   }`}>
                   {phaseLabels[ph]}
                 </span>
@@ -1117,7 +1148,7 @@ export function GameBoard({ state }: Props) {
               ✦ Cartas de {floraVictim.name}
             </button>
           )}
-          <span className="hidden sm:inline md:hidden font-stats text-xs text-gold/80">R{state.roundNumber}</span>
+          <span className="hidden sm:inline md:hidden font-stats text-xs text-gold/80">R{displayedState.roundNumber}</span>
           <NavVillainChip state={displayedState} onOpenGuide={(playerId, tab) => setGuide({ playerId, tab })} />
           {TRACKS.length > 0 && (
             <button

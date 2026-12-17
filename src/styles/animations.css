@@ -496,4 +496,31 @@
     }
     .victory-ember { display: none; }
   }
+
+  /* ── "+N" / "−N" de Poder sobre la ubicación del peón (lib/cardFlight.ts → floatPowerDelta) ── */
+  .power-float {
+    position: fixed;
+    z-index: 320;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    padding: 0.2em 0.6em 0.2em 0.45em;
+    border-radius: 999px;
+    font-family: var(--font-stats, inherit);
+    font-weight: 700;
+    font-size: clamp(1.1rem, 2.2vw, 1.6rem);
+    line-height: 1;
+    white-space: nowrap;
+    background: radial-gradient(circle at 35% 30%, #3a2c14 0%, #140f08 80%);
+    border: 1px solid rgba(246, 221, 148, 0.75);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 18px rgba(230, 196, 106, 0.55), 0 6px 14px rgba(0, 0, 0, 0.7);
+  }
+  .power-float.is-gain { color: #f6dd94; text-shadow: 0 0 8px rgba(246, 221, 148, 0.8); }
+  .power-float.is-spend {
+    color: #f2b8b5;
+    border-color: rgba(242, 184, 181, 0.6);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 14px rgba(220, 80, 70, 0.45), 0 6px 14px rgba(0, 0, 0, 0.7);
+  }
+  .power-float-coin { font-size: 0.8em; filter: drop-shadow(0 0 4px rgba(246, 221, 148, 0.8)); }
 }

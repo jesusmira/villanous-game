@@ -88,3 +88,32 @@ export function slideCardOnBoard(el: HTMLElement, from: DOMRect, onDone?: () => 
   anim.oncancel = done;
   return true;
 }
+
+/**
+ * "+3" / "−2" de Poder que sube y se desvanece sobre una ubicación (la del peón de ese jugador).
+ * No retiene la reproducción de la IA: es un aviso corto que acompaña al paso. Elemento fijo
+ * suelto en <body> (el carrusel de ubicaciones lo recortaría), se quita solo al acabar.
+ */
+export function floatPowerDelta(tile: HTMLElement, delta: number): void {
+  if (delta === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = tile.getBoundingClientRect();
+  if (r.width <= 0 || r.bottom < 0 || r.top > window.innerHeight) return;
+  const el = document.createElement('div');
+  el.className = `power-float ${delta > 0 ? 'is-gain' : 'is-spend'}`;
+  el.setAttribute('aria-hidden', 'true');
+  el.textContent = `${delta > 0 ? '+' : '−'}${Math.abs(delta)}`;
+  const icon = document.createElement('span');
+  icon.className = 'power-float-coin';
+  icon.textContent = '⚡';
+  el.prepend(icon);
+  Object.assign(el.style, { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height * 0.42}px` });
+  document.body.appendChild(el);
+  const anim = el.animate([
+    { opacity: 0, transform: 'translate(-50%, -30%) scale(0.6)' },
+    { offset: 0.18, opacity: 1, transform: 'translate(-50%, -50%) scale(1.15)' },
+    { offset: 0.35, opacity: 1, transform: 'translate(-50%, -60%) scale(1)' },
+    { offset: 1, opacity: 0, transform: 'translate(-50%, -190%) scale(0.95)' },
+  ], { duration: 1500, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' });
+  anim.onfinish = () => el.remove();
+  anim.oncancel = () => el.remove();
+}

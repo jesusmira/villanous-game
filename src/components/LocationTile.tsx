@@ -332,7 +332,7 @@ export function LocationTile({
 
           {/* Pawn indicator */}
           {isCurrentPawn && !locState.isLocked && (
-            <div className="absolute top-2 right-2 lg:top-2.5 lg:right-2.5 z-20 w-7 h-7 lg:w-9 lg:h-9 rounded-full flex items-center justify-center
+            <div data-pawn="" className="absolute top-2 right-2 lg:top-2.5 lg:right-2.5 z-20 w-7 h-7 lg:w-9 lg:h-9 rounded-full flex items-center justify-center
               bg-[radial-gradient(circle_at_35%_30%,#3a2c14_0%,#140f08_75%)] border border-gold-bright/80
               shadow-[0_0_0_1px_rgba(0,0,0,0.7),0_0_16px_rgba(230,196,106,0.55),0_4px_10px_rgba(0,0,0,0.7)]">
               <Crown
