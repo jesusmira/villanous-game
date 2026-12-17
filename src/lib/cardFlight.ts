@@ -117,3 +117,20 @@ export function floatPowerDelta(tile: HTMLElement, delta: number): void {
   anim.onfinish = () => el.remove();
   anim.oncancel = () => el.remove();
 }
+
+/**
+ * Carta que acaba de llegar a la mano (robada): entra desde abajo a la izquierda, donde estaría el
+ * mazo, girando hasta su sitio en el abanico. Anima la propiedad `translate` (y `opacity`), no
+ * `transform`, que el abanico ya usa para el arco de cada carta.
+ */
+export function dealIntoHand(slot: HTMLElement, delayMs: number): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = slot.getBoundingClientRect();
+  if (r.width <= 0) return;
+  const dx = Math.min(-r.width, 24 - r.left);
+  slot.animate([
+    { translate: `${dx}px ${r.height * 0.9}px`, opacity: 0 },
+    { offset: 0.3, opacity: 1 },
+    { translate: '0 0', opacity: 1 },
+  ], { duration: 560, delay: delayMs, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'backwards' });
+}

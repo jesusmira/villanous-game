@@ -27,7 +27,7 @@ import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { AttachTargetModal } from './AttachTargetModal';
 import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
-import { flyCardToBoard, slideCardOnBoard, floatPowerDelta } from '../lib/cardFlight';
+import { flyCardToBoard, slideCardOnBoard, floatPowerDelta, dealIntoHand } from '../lib/cardFlight';
 import { CardComponent } from './CardComponent';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Image } from './Image';
@@ -59,6 +59,8 @@ export function GameBoard({ state }: Props) {
   // ─── Store methods ───────────────────────────────────────────────────────
   const resetGame       = useGameStore(s => s.resetGame);
   const aiReplayQueue   = useGameStore(s => s.aiReplayQueue);
+  // Modal "¿Quién empieza?" abierto: tapa el tablero (el reparto de la mano espera a que se cierre).
+  const startRevealOpen = useGameStore(s => s.startReveal !== null);
   const doFateResolve   = useGameStore(s => s.doFateResolve);
   const doActivateRaven  = useGameStore(s => s.doActivateRaven);
   const doActivateSherif = useGameStore(s => s.doActivateSherif);
@@ -331,10 +333,20 @@ export function GameBoard({ state }: Props) {
           .find(c => c && !before.has(c.instId)
             && (c.cardType === CardType.EFFECT || c.cardType === CardType.ITEM)
             && lines.some(l => l.startsWith(`${c.name} jugado contra `)));
-        if (playedEffect) {
+        // Efecto propio de la IA (de su mazo de Villano): no se queda en el tablero y va directo a
+        // su descarte, así que sin esto no se veía qué había jugado. Las tuyas ya las ves salir.
+        const ownEffect = p.id === actor.id && actor.isAI
+          ? p.villainDiscardInstIds
+            .map(id => displayedState.allCards[id])
+            .find(c => c && !(prev.players.find(q => q.id === p.id)?.villainDiscardInstIds ?? []).includes(c.instId)
+              && c.cardType === CardType.EFFECT
+              && lines.some(l => l.startsWith(`${p.name} juega ${c.name} en `)))
+          : undefined;
+        const shown = playedEffect ?? ownEffect;
+        if (shown) {
           burnReleaseRef.current?.(); // la capa anterior se sustituye: ya no avisará al acabar
           burnReleaseRef.current = holdReplay();
-          setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: playedEffect }));
+          setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: shown }));
           break;
         }
       }
@@ -496,6 +508,7 @@ export function GameBoard({ state }: Props) {
   const prevLogLenRef     = useRef(0);
   const flySourceRectsRef = useRef<Map<string, DOMRect>>(new Map());
   // Peón y Poder de cada jugador en el render anterior (para animar el cambio).
+  const knownHandRef  = useRef<Map<string, Set<string>>>(new Map()); // jugador → su mano la última vez que se vio
   const prevPawnRef   = useRef<Map<string, string>>(new Map());   // jugador → ubicación del peón
   const pawnRectsRef  = useRef<Map<string, DOMRect>>(new Map());  // jugador → rectángulo del peón
   const prevPowerRef  = useRef<Map<string, number>>(new Map());   // jugador → Poder
@@ -640,6 +653,21 @@ export function GameBoard({ state }: Props) {
       }
     }
     handRectsRef.current = rects;
+
+    // ── Robar: las cartas nuevas de la mano entran desde el mazo (abajo a la izquierda) ──
+    // La mano solo se ve en tu turno y robas al terminarlo, así que se compara con la mano que
+    // tenías la última vez que se vio: lo robado (y lo que te devuelvan a la mano) entra de una en
+    // una. La primera vez que se ve la mano, se reparte entera. Con un modal encima (quién empieza,
+    // "Turno de…") no cuenta como vista: se reparte al cerrarlo.
+    if (isHumanTurn && !startRevealOpen && !showTurnIndicator) {
+      const known = knownHandRef.current.get(currentPlayer.id);
+      const fresh = currentPlayer.handInstIds.filter(id => !known?.has(id));
+      knownHandRef.current.set(currentPlayer.id, new Set(currentPlayer.handInstIds));
+      fresh.forEach((id, i) => {
+        const slot = document.querySelector<HTMLElement>(`.hand-fan [data-inspect-id="${id}"]`)?.closest<HTMLElement>('.hand-fan-slot');
+        if (slot) dealIntoHand(slot, i * 140);
+      });
+    }
   });
 
 
