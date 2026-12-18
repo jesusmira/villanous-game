@@ -79,6 +79,6 @@ export const closing: ClosingPlan = {
  *  encima). Alan-a-Dale (+1 Fuerza a los demás), Toby, Skippy, Lady Kluck, Fraile Tuck y Lady
  *  Marian solo tapan casillas — derrotar a Marian incluso trae a Robin Hood. (Revisado con el
  *  usuario, 2026-12-11.) */
-export function heroMatters(_s: GameState, hero: CardInst, _me: PlayerId): boolean {
+export function heroMatters(_s: GameState, hero: CardInst): boolean {
   return isKeyHero(hero);
 }

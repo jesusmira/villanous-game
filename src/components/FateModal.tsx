@@ -48,6 +48,11 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
         c.cardType === (reqTarget === 'ALLY' ? CardType.ALLY : CardType.HERO) &&
         !!c.locationId)
     : true;
+  // "Una vez en sueños": necesita una Maldición en una ubicación con Héroe. Sin ninguna, se juega
+  // igual (sin efecto) y se descarta — el Destino no se guarda para otro turno.
+  const noCurseTarget = reqTarget === 'CURSE' && !Object.values(state.allCards).some(c =>
+    c.ownerId === targetPlayer.id && c.cardType === CardType.CURSE && !!c.locationId
+    && (targetPlayer.locationStates[c.locationId]?.heroCardInstIds.length ?? 0) > 0);
 
   const scrollToTarget = () => {
     document.querySelector(`[data-player-board="${targetPlayer.id}"]`)
@@ -72,7 +77,9 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
         <div className="min-w-0 flex flex-col">
           <span className="font-serif text-sm font-semibold text-[#ffc2b8] truncate">{chosenCard.name}</span>
           <span className="font-narrative italic text-sm text-[#efe6d2]/85 leading-tight">
-            {!hasAnyTarget
+            {noCurseTarget
+              ? `Sin Maldiciones con Héroe: no tendrá efecto. Elige cualquier ubicación de ${targetPlayer.name}`
+              : !hasAnyTarget
               ? `Sin ${reqTarget === 'ALLY' ? 'Aliados' : 'Héroes'}: elige cualquier ubicación de ${targetPlayer.name}`
               : needsCardTarget
                 ? `Elige la ubicación iluminada de ${targetPlayer.name}`

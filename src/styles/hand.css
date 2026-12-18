@@ -30,6 +30,16 @@
   /* Mano plegada: solo asoma la franja superior de las cartas. Al pasar el ratón o elegir una,
      la carta sigue subiendo entera (sus transformaciones ya usan --fan-show). */
   .hand-fan-anchor.is-collapsed { --fan-show: 0.22; }
+  /* Escritorio: en reposo, baja como plegada; con el ratón encima (de una carta o del avatar),
+     sube entera. --fan-rest es lo que mide la sonda (hueco que deja <main> debajo). */
+  .hand-fan-anchor { --fan-rest: var(--fan-show); }
+  .hand-fan-anchor.is-resting { --fan-show: 0.26; --fan-rest: 0.26; }
+  .hand-fan-anchor.is-resting:hover { --fan-show: 0.66; }
+  .hand-fan-probe {
+    position: absolute; left: 0; bottom: 0; width: 1px;
+    height: calc(var(--fan-h) * var(--fan-rest));
+    visibility: hidden; pointer-events: none;
+  }
   /* Asa para plegar/desplegar: centrada justo encima de lo que asoma de la mano. */
   .hand-fan-handle {
     position: absolute;

@@ -135,8 +135,23 @@ export function drawCards(state: GameState, playerId: PlayerId): GameState {
   return endTurn(s);
 }
 
+/** Un Destino no pasa NUNCA al turno siguiente: si al terminar las acciones sigue abierto (no se
+ *  eligió carta), sus cartas reveladas van al descarte de Destino del rival. Bug 2026-12-18: con
+ *  dos "Una vez en sueños" y sin Maldiciones, el jugador no podía jugar ninguna, terminaba el turno
+ *  y el Destino seguía abierto en su turno siguiente — cuando la IA ya había puesto una Maldición. */
+function discardUnresolvedFate(state: GameState): GameState {
+  const pf = state.pendingFate;
+  if (!pf) return state;
+  const target = state.players[pf.targetPlayerIndex];
+  const s = updatePlayer({ ...state, pendingFate: undefined }, target.id, {
+    fateDiscardInstIds: [...target.fateDiscardInstIds, ...pf.revealedInstIds],
+  });
+  const names = pf.revealedInstIds.map(id => s.allCards[id]?.name).filter(Boolean).join(', ');
+  return addLog(s, `Destino sin resolver: ${names || 'cartas'} al descarte de Destino.`);
+}
+
 export function endActivatePhase(state: GameState): GameState {
-  return checkWin({ ...state, turnPhase: TurnPhase.DRAW });
+  return checkWin({ ...discardUnresolvedFate(state), turnPhase: TurnPhase.DRAW });
 }
 
 export function revertToActivate(state: GameState): GameState {
@@ -146,7 +161,7 @@ export function revertToActivate(state: GameState): GameState {
 
 export function endTurn(state: GameState): GameState {
   const endingPlayerId = state.players[state.currentPlayerIndex].id;
-  let s = state;
+  let s = discardUnresolvedFate(state);
   for (const [instId, card] of Object.entries(s.allCards)) {
     if (card.ownerId === endingPlayerId && (card.bonusThisTurn ?? 0) !== 0) {
       s = updateCard(s, instId, { bonusThisTurn: 0 });

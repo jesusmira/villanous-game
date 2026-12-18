@@ -506,6 +506,21 @@ export function GameBoard({ state }: Props) {
     ? handPref.collapsed
     : displayedState.turnPhase === TurnPhase.MOVE);
   const toggleHand = () => setHandPref({ scope: handScope, collapsed: !handCollapsed });
+  // Escritorio (ratón): la mano descansa baja — solo asoma la franja de arriba, para no tapar la
+  // fila de Aliados y Objetos de tu tablero — y sube entera al pasar el ratón (CSS :hover). Entera
+  // siempre con una carta elegida/arrastrada, en modo Descartar o con un panel del turno abierto.
+  // (2026-12-18, elegido por el usuario entre varias opciones.)
+  // Botón pulsado sobre la mano: se queda arriba hasta soltar (si no, entre pulsar y que empiece
+  // el arrastre podía perder el :hover, bajar y dejar la carta sin agarrar).
+  const [handPressed, setHandPressed] = useState(false);
+  useEffect(() => {
+    if (!handPressed) return;
+    const release = () => setHandPressed(false);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => { window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); };
+  }, [handPressed]);
+  const handResting = !handCanCollapse && !handForcedOpen && !ap.pendingAction && !handPressed;
 
   const handRevealed = Object.values(currentPlayer.locationStates).some(ls =>
     ls.heroCardInstIds.some(id => displayedState.allCards[id]?.defId === CardDefId.MAL_FLORA),
@@ -1191,8 +1206,9 @@ export function GameBoard({ state }: Props) {
         c.locationId &&
         (targetPlayer.locationStates[c.locationId]?.heroCardInstIds.length ?? 0) > 0
       );
-      if (!validCurse) return; // No hay maldición válida — no consumir la carta
-      ctx.targetCardInstId = validCurse.instId;
+      // Sin Maldición válida la carta se juega igual, sin efecto, y se descarta con la otra: el
+      // Destino no se guarda para otro turno (antes no se consumía y quedaba abierto, 2026-12-18).
+      if (validCurse) ctx.targetCardInstId = validCurse.instId;
     }
 
     doFateResolve(fateDragCardId, locId, ctx);
@@ -1540,7 +1556,11 @@ export function GameBoard({ state }: Props) {
       {/* ── Mano en abanico + controles del turno flotantes (sin barra inferior) ── */}
       {isHumanTurn && (
         <>
-          <div ref={handFanRef} className={`hand-fan-anchor ${handCollapsed ? 'is-collapsed' : ''}`}>
+          <div className={`hand-fan-anchor ${handCollapsed ? 'is-collapsed' : ''} ${handResting ? 'is-resting' : ''}`}
+            onPointerDownCapture={() => setHandPressed(true)}>
+            {/* Mide lo que tapa la mano EN REPOSO (no mientras sube por el ratón): el padding
+                inferior de <main> lo sigue, y así la página no salta al subir/bajar la mano. */}
+            <div ref={handFanRef} className="hand-fan-probe" aria-hidden="true" />
             {/* Asa para plegar/desplegar la mano (oculta mientras hay una carta elegida o un panel
                 del turno abierto: entonces la mano tiene que verse entera). */}
             {handCanCollapse && !handForcedOpen && !ap.pendingAction && (
