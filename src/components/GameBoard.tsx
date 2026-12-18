@@ -55,6 +55,9 @@ import type { SoundName } from '../lib/sound';
 
 interface Props { state: GameState }
 
+/** Cuánto se enseñan en el centro las cartas reveladas por un Destino de la IA. */
+const FATE_REVEAL_MS = 2600;
+
 export function GameBoard({ state }: Props) {
   // ─── Store methods ───────────────────────────────────────────────────────
   const resetGame       = useGameStore(s => s.resetGame);
@@ -280,6 +283,12 @@ export function GameBoard({ state }: Props) {
   const [vanishing, setVanishing] = useState<{ key: number; items: { card: CardInst; rect: DOMRect; rejected?: boolean }[] } | null>(null);
   // Efecto de Destino recién jugado (no se queda en el tablero): se muestra en el centro y arde.
   const [burnCard, setBurnCard] = useState<{ key: number; card: CardInst } | null>(null);
+  // Destino de la IA: primero se enseñan en el centro las cartas que salieron (la descartada arde,
+  // la elegida brilla); después la elegida vuela a su sitio (o arde, si es un Efecto).
+  const [fateReveal, setFateReveal] = useState<{ key: number; title: string; cards: CardInst[]; chosenId: string | null } | null>(null);
+  // Paso de la reproducción con revelado de Destino: el Efecto que arde en el centro espera a que
+  // termine el revelado (se decide en el efecto de diseño, que corre antes).
+  const fateRevealStepRef = useRef<GameState | null>(null);
   // Silencio (persistente, compartido con lib/sound): para el botón de la barra.
   const muted = useSyncExternalStore(subscribeMuted, isMuted, () => false);
   const musicOn = useSyncExternalStore(subscribeMusic, isMusicOn, () => false);
@@ -354,8 +363,14 @@ export function GameBoard({ state }: Props) {
         const shown = playedEffect ?? ownEffect;
         if (shown) {
           burnReleaseRef.current?.(); // la capa anterior se sustituye: ya no avisará al acabar
-          burnReleaseRef.current = holdReplay();
-          setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: shown }));
+          if (fateRevealStepRef.current === displayedState) {
+            // Tras el revelado del Destino de la IA (ver FATE_REVEAL_MS).
+            burnReleaseRef.current = holdReplay(FATE_REVEAL_MS + 4000);
+            setTimeout(() => setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: shown })), FATE_REVEAL_MS);
+          } else {
+            burnReleaseRef.current = holdReplay();
+            setBurnCard(b => ({ key: (b?.key ?? 0) + 1, card: shown }));
+          }
           break;
         }
       }
@@ -594,16 +609,60 @@ export function GameBoard({ state }: Props) {
             if (m && +m[1] > 0) floatHandDelta(tile, `−${m[1]} descartada${m[1] === '1' ? '' : 's'}`, 'discard');
           }
         }
+        // Barajar (de cualquiera): el mazo de Villano al quedarse vacío, o el de Destino al no
+        // quedar cartas para revelar — este, sobre el tablero de quien recibe el Destino.
+        for (const p of displayedState.players) {
+          const tile = document.querySelector<HTMLElement>(`[data-player-board="${p.id}"] [data-loc-id="${p.pawnLocationId}"]`);
+          if (!tile) continue;
+          if (lines.includes(`${p.name} baraja su pila de descartes.`)) floatHandDelta(tile, 'Mazo barajado', 'shuffle');
+          if (lines.includes('Mazo de Destino barajado.')
+              && lines.some(l => / usa Destino contra /.test(l) && l.endsWith(` contra ${p.name}.`))) {
+            floatHandDelta(tile, 'Destino barajado', 'shuffle');
+          }
+        }
       }
 
       const newFate = added.find(id => displayedState.allCards[id]?.deck === 'FATE');
       const newVillain = actor.isAI ? added.find(id => displayedState.allCards[id]?.deck !== 'FATE') : undefined;
       const arriving = newFate ?? newVillain;
+
+      // ── Destino de la IA: antes de nada, las cartas que salieron ──
+      // Reveladas = las que acaban de entrar en el descarte de Destino del rival + la elegida (la
+      // nueva en su tablero, o el Efecto "jugado contra"). Se ven juntas en el centro; la
+      // descartada arde y la elegida brilla; luego sigue lo de siempre (vuela / arde).
+      let revealDelay = 0;
+      const stepLines = displayedState.log.slice(prevLogLenRef.current);
+      const fateLine = actor.isAI ? stepLines.find(l => l.startsWith(`${actor.name} usa Destino contra `)) : undefined;
+      const victim = fateLine ? displayedState.players.find(p => fateLine === `${actor.name} usa Destino contra ${p.name}.`) : undefined;
+      const victimBefore = victim && prevDisplayedRef.current.players.find(p => p.id === victim.id);
+      if (victim && victimBefore) {
+        const newDiscards = victim.fateDiscardInstIds.filter(id => !victimBefore.fateDiscardInstIds.includes(id));
+        const chosenId = (newFate && displayedState.allCards[newFate]?.ownerId === victim.id ? newFate : undefined)
+          ?? newDiscards.find(id => stepLines.some(l => l.startsWith(`${displayedState.allCards[id]?.name} jugado contra `)))
+          ?? null;
+        const cards = [...(chosenId ? [chosenId] : []), ...newDiscards.filter(id => id !== chosenId)]
+          .map(id => displayedState.allCards[id]).filter(Boolean);
+        if (cards.length > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          revealDelay = FATE_REVEAL_MS;
+          fateRevealStepRef.current = displayedState;
+          const end = startAnim();
+          setTimeout(end, FATE_REVEAL_MS);
+          const humans = displayedState.players.filter(p => !p.isAI).length;
+          const title = `Destino de ${getPlugin(actor.villainId).name} contra ${!victim.isAI && humans === 1 ? 'ti' : victim.name}`;
+          requestAnimationFrame(() => setFateReveal(f => ({ key: (f?.key ?? 0) + 1, title, cards, chosenId })));
+        }
+      }
+
       if (arriving) {
         const from = flySourceRectsRef.current.get(arriving) ?? null;
         if (from || actor.isAI) {
           const el = elOf(arriving);
-          if (el) { const end = startAnim(); if (!flyCardToBoard(el, from, end)) end(); }
+          if (el && revealDelay > 0) {
+            // Oculta en su sitio hasta que acabe el revelado; luego aparece en el centro y vuela.
+            el.style.visibility = 'hidden';
+            const end = startAnim();
+            setTimeout(() => { el.style.visibility = ''; if (!flyCardToBoard(el, null, end)) end(); }, revealDelay);
+          } else if (el) { const end = startAnim(); if (!flyCardToBoard(el, from, end)) end(); }
         }
       }
 
@@ -1320,6 +1379,22 @@ export function GameBoard({ state }: Props) {
               ))}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* ── Destino de la IA: las cartas que salieron, juntas en el centro ─────── */}
+      {fateReveal && (
+        <div key={`fr-${fateReveal.key}`} className="fate-reveal-stage" aria-live="polite"
+          onAnimationEnd={e => { if (e.target === e.currentTarget) setFateReveal(null); }}>
+          <span className="fate-reveal-title">{fateReveal.title}</span>
+          <div className="fate-reveal-row">
+            {fateReveal.cards.map(c => (
+              <div key={c.instId} className={c.instId === fateReveal.chosenId ? 'fate-reveal-chosen' : 'fate-reveal-discard'}>
+                <CardComponent card={c} state={displayedState} sizeClassName="card-size-stage" />
+                <span className="fate-reveal-tag">{c.instId === fateReveal.chosenId ? 'Elegida' : 'Descartada'}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

@@ -225,12 +225,12 @@ export function pulseActivatedCard(el: HTMLElement, onDone?: () => void): boolea
  * sin esto no sabías cuántas había robado o tirado. Mismo estilo que el Poder flotante, algo más
  * abajo para que no se pisen si coinciden.
  */
-export function floatHandDelta(tile: HTMLElement, text: string, kind: 'draw' | 'discard'): void {
+export function floatHandDelta(tile: HTMLElement, text: string, kind: 'draw' | 'discard' | 'shuffle'): void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const r = tile.getBoundingClientRect();
   if (r.width <= 0 || r.bottom < 0 || r.top > window.innerHeight) return;
   const el = document.createElement('div');
-  el.className = `power-float hand-float ${kind === 'draw' ? 'is-draw' : 'is-discard'}`;
+  el.className = `power-float hand-float is-${kind}`;
   el.setAttribute('aria-hidden', 'true');
   el.textContent = text;
   const icon = document.createElement('span');

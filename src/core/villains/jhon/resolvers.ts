@@ -4,7 +4,7 @@ import type {
 } from '../../types';
 import { EffectId, CardDefId } from '../effectIds';
 import {
-  getPlayer, updatePlayer, updateLocationState, updateCard, addLog,
+  getPlayer, updatePlayer, updateLocationState, updateCard, addLog, moveAttachedItems,
 } from '../../engine/stateHelpers';
 import { runEffects } from '../../engine/EffectEngine';
 import { shuffle } from '../../utils/shuffle';
@@ -33,6 +33,9 @@ function findAndPlayRobinHood(
         heroCardInstIds: [...dest.heroCardInstIds, heroId],
       });
       s = updateCard(s, heroId, { locationId: targetLocId });
+      // Sus Objetos de Destino unidos viajan con él; antes se quedaban en la ubicación de origen,
+      // sueltos (2026-12-18).
+      s = moveAttachedItems(s, heroId, targetLocId);
       return addLog(s, `Robin Hood movido a ${locName(targetLocId)}.`);
     }
   }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CardInst, GameState } from '../core/types';
 import { getEffectiveStrength } from '../core/engine/stateHelpers';
 import { Image } from './Image';
@@ -34,6 +35,19 @@ export function CardComponent({ card, state, selected, onClick, draggable: isDra
   const effectiveStr = card.baseStrength !== undefined ? getEffectiveStrength(state, card.instId) : undefined;
   const baseStr      = card.baseStrength ?? 0;
   const hasBonus     = effectiveStr !== undefined && effectiveStr !== baseStr;
+
+  // Cambio de Fuerza (Objetos, Maldiciones, Menguar…), solo en el tablero (`inspectable`): la
+  // insignia crece un momento, verde si sube y roja si baja, con "+N"/"−N" que sube y se va. Si
+  // vuelve a su Fuerza impresa (la insignia desaparece), se ve una última vez apagándose.
+  // Se ajusta durante el render (patrón de "estado anterior"), no en un efecto.
+  const [prevStr, setPrevStr] = useState(effectiveStr);
+  const [strFx, setStrFx] = useState<{ key: number; delta: number; shown: number } | null>(null);
+  if (prevStr !== effectiveStr) {
+    setPrevStr(effectiveStr);
+    if (inspectable && prevStr !== undefined && effectiveStr !== undefined) {
+      setStrFx(f => ({ key: (f?.key ?? 0) + 1, delta: effectiveStr - prevStr, shown: effectiveStr }));
+    }
+  }
   const isHero       = card.cardType === 'HERO';
 
   const imageUrl = card.imageFile
@@ -68,7 +82,16 @@ export function CardComponent({ card, state, selected, onClick, draggable: isDra
 
       {/* Strength badge — solo si tiene bonificadores */}
       {hasBonus && (
-        <div className="card-strength-badge">{effectiveStr}</div>
+        <div key={strFx ? `s${strFx.key}` : 's'}
+          className={`card-strength-badge ${strFx ? (strFx.delta > 0 ? 'str-up' : 'str-down') : ''}`}>{effectiveStr}</div>
+      )}
+      {!hasBonus && strFx && (
+        <div key={`s${strFx.key}`} className={`card-strength-badge is-fading ${strFx.delta > 0 ? 'str-up' : 'str-down'}`}>{strFx.shown}</div>
+      )}
+      {strFx && (
+        <span key={`d${strFx.key}`} className={`card-strength-delta ${strFx.delta > 0 ? 'is-up' : 'is-down'}`} aria-hidden="true">
+          {strFx.delta > 0 ? '+' : '−'}{Math.abs(strFx.delta)}
+        </span>
       )}
 
       {/* Stored power badge (Little John) */}

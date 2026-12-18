@@ -144,6 +144,14 @@ export function LocationTile({
   // traer una al frente, p. ej. para arrastrarla con Mover Héroe.
   const [frontId, setFrontId] = useState<string | null>(null);
   const [pileOpen, setPileOpen] = useState(false);
+  // Ubicación que se acaba de desbloquear (p. ej. el Árbol del Ahorcado de Garfio): el candado
+  // tiembla, salta abierto y se desvanece, y la ubicación se ilumina. Antes solo sonaba.
+  const [prevLocked, setPrevLocked] = useState(locState.isLocked);
+  const [unlockKey, setUnlockKey] = useState(0);
+  if (prevLocked !== locState.isLocked) {
+    setPrevLocked(locState.isLocked);
+    if (prevLocked && !locState.isLocked) setUnlockKey(k => k + 1);
+  }
   const isPile = topCards.length > 1;
   const pileCards = isPile && frontId && topCards.some(c => c.instId === frontId)
     ? [...topCards.filter(c => c.instId !== frontId), topCards.find(c => c.instId === frontId)!]
@@ -348,6 +356,17 @@ export function LocationTile({
           {alertKey ? <span key={alertKey} className="loc-alert-ring" aria-hidden="true" /> : null}
           {/* Turno de la IA: pulso dorado donde acaba de actuar */}
           {focusKey ? <span key={`f${focusKey}`} className="loc-focus-ring" aria-hidden="true" /> : null}
+
+          {/* Recién desbloqueada: velo que se aclara + candado que salta y se va */}
+          {unlockKey > 0 && !locState.isLocked && (
+            <div key={`u${unlockKey}`} className="loc-unlock" aria-hidden="true">
+              <div className="loc-unlock-veil" />
+              <div className="loc-unlock-glow" />
+              <div className="loc-unlock-lock">
+                <img src={assetUrl('ui/lock.webp')} alt="" className="w-full h-full object-cover" />
+              </div>
+            </div>
+          )}
 
           {/* Locked overlay */}
           {locState.isLocked && (
