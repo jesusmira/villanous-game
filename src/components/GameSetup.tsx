@@ -39,6 +39,20 @@ const MOB_CIRCLE_W = 'w-[clamp(35px,22svh,90px)]';
 type GameMode    = '1v1' | 'vsia' | null;
 type ActivePlayer = 'player1' | 'player2';
 
+// ── Retrato con fundido ──────────────────────────────────────────────────────
+/** Retrato que aparece con un fundido al cargar; `key` por villano lo reinicia al cambiar. */
+function Portrait({ villainId, alt }: { villainId: VillainId; alt?: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <img
+      src={assetUrl(`villains/${villainId}.webp`)} alt={alt}
+      ref={el => { if (el?.complete && el.naturalWidth > 0 && !loaded) setLoaded(true); }}
+      onLoad={() => setLoaded(true)}
+      className={`portrait-fade w-full h-full object-cover scale-125 ${loaded ? 'is-loaded' : ''}`}
+    />
+  );
+}
+
 // ── Círculo de villano ───────────────────────────────────────────────────────
 interface CircleProps {
   villainId: VillainId; name: string; color: string; desc: string;
@@ -64,7 +78,7 @@ function VillainCircle({ villainId, name, color, desc, onSelect, isP1, isP2, act
           boxShadow: active ? `0 0 16px 3px ${color}55` : undefined,
         }}
       >
-        <img src={assetUrl(`villains/${villainId}.webp`)} alt={name} className="w-full h-full object-cover scale-125" />
+        <Portrait villainId={villainId} alt={name} />
         {active && <div className="absolute inset-0 rounded-full" style={{ boxShadow: `inset 0 0 12px ${color}` }} />}
         {disabled && (
           <div className="absolute inset-0 flex items-center justify-center">
@@ -72,10 +86,15 @@ function VillainCircle({ villainId, name, color, desc, onSelect, isP1, isP2, act
           </div>
         )}
       </button>
-      <span
-        className="text-[9px] sm:text-[10px] font-serif text-center leading-tight w-full truncate transition-colors"
+      <button
+        type="button"
+        onClick={disabled ? undefined : onSelect}
+        disabled={disabled}
+        onMouseEnter={() => setTip(true)}
+        onMouseLeave={() => setTip(false)}
+        className={`text-[9px] sm:text-[10px] font-serif text-center leading-tight w-full truncate transition-colors bg-transparent border-0 p-0 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:brightness-150'}`}
         style={{ color: selected ? color : 'rgba(200,190,220,0.45)' }}
-      >{name}</span>
+      >{name}</button>
       {tip && (
         <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-surface-container-high border border-outline-variant/60 rounded-lg p-2 w-28 z-50 shadow-lg pointer-events-none">
           <p className="text-[9px] text-on-surface-variant text-center leading-snug">{desc}</p>
@@ -103,7 +122,7 @@ function PlayerCard({ label, name, villainId, vColor, vName, onNameChange, isAct
         style={{ borderColor: vColor ?? 'rgba(73,69,78,0.35)' }}
       >
         {villainId
-          ? <img src={assetUrl(`villains/${villainId}.webp`)} alt={vName} className="w-full h-full object-cover scale-125" />
+          ? <Portrait key={villainId} villainId={villainId} alt={vName} />
           : <div className="w-full h-full bg-surface-container flex items-center justify-center">
               <span className="text-on-surface-variant/25 font-serif">?</span>
             </div>

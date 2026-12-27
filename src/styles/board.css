@@ -140,7 +140,15 @@
     100% { transform: scale(1) rotateY(360deg);    filter: saturate(0.35) brightness(0.55); }
   }
   /* Tapada: gris y transparente + banda roja diagonal encima. */
-  .action-token.is-blocked { filter: grayscale(1) brightness(0.5); opacity: 0.6; }
+  .action-token.is-blocked { filter: grayscale(1) brightness(0.5); opacity: 0.6; animation: token-block 0.9s var(--ease-premium) both; }
+  /* Al taparla un Héroe (la clase llega en ese momento): destello rojo, sacudida y se apaga. */
+  @keyframes token-block {
+    0%   { filter: none; opacity: 1; transform: scale(1); box-shadow: 0 0 0 2px rgba(230,80,80,0.95), 0 0 24px rgba(230,80,80,0.85); }
+    20%  { transform: scale(1.15) rotate(-6deg); filter: brightness(1.4) saturate(1.3); box-shadow: 0 0 0 3px rgba(255,120,110,1), 0 0 30px rgba(230,80,80,0.95); }
+    40%  { transform: scale(1.1) rotate(5deg); }
+    60%  { transform: scale(1.04) rotate(-2deg); }
+    100% { transform: none; filter: grayscale(1) brightness(0.5); opacity: 0.6; }
+  }
   .action-token-used-mark {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
@@ -161,6 +169,12 @@
     pointer-events: none;
     background: linear-gradient(135deg, transparent 44%, rgba(230,80,80,0.95) 44%, rgba(230,80,80,0.95) 56%, transparent 56%);
     box-shadow: inset 0 0 0 2px rgba(230,80,80,0.75);
+    animation: token-block-slash 0.45s var(--ease-premium) 0.3s both;
+  }
+  /* La banda roja se traza de una esquina a la otra. */
+  @keyframes token-block-slash { from { clip-path: inset(0 100% 100% 0); } to { clip-path: inset(0 0 0 0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .action-token.is-blocked, .action-token-blocked-mark { animation: none; }
   }
 
   /* ── Avatar del villano (desplegable de la barra, mano en escritorio, Guía, Victoria) ── */

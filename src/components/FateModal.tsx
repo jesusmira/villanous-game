@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { CardType } from '../core/types';
 import type { GameState } from '../core/types';
@@ -30,6 +31,12 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
   const [cardsHidden, setCardsHidden] = useState(false);
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
   const [dragging, setDragging]       = useState(false);
+  // Las cartas se dan la vuelta solo la primera vez que se muestran (no al volver de "Ver tablero"
+  // o "Cambiar"). Se guarda qué revelación ya se animó.
+  const revealKey = pendingFate?.revealedInstIds.join('|') ?? '';
+  const [flippedKey, setFlippedKey] = useState('');
+  const flipIntro = !!revealKey && flippedKey !== revealKey;
+  const markFlipped = () => setFlippedKey(revealKey);
 
   if (!pendingFate) return null;
 
@@ -60,6 +67,7 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
   };
 
   const choose = (cardId: string) => {
+    markFlipped();
     setChosenId(cardId);
     onFateSelect?.(cardId);
     scrollToTarget();
@@ -126,10 +134,14 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
         </div>
 
         <div className="flex flex-wrap items-start justify-center gap-4 sm:gap-8">
-          {revealedCards.map(card => {
+          {revealedCards.map((card, k) => {
             const description = getCardDef(card.defId)?.description;
             return (
-              <div key={card.instId} className="fate-choice flex flex-col items-center gap-2">
+              <div key={card.instId} className={`fate-choice flex flex-col items-center gap-2 ${flipIntro ? 'fate-flip' : ''}`}
+                style={{ '--flip-i': k } as CSSProperties}>
+                <div className="fate-flip-inner"
+                  onAnimationEnd={k === revealedCards.length - 1 ? (e => { if (e.animationName === 'fate-flip-turn') markFlipped(); }) : undefined}>
+                {flipIntro && <div className="fate-flip-back" aria-hidden="true"><span className="fate-flip-v" /></div>}
                 <button onClick={() => choose(card.instId)} className="fate-choice-card" aria-label={`Elegir ${card.name}`}>
                   <CardComponent
                     card={card}
@@ -150,6 +162,7 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
                     }}
                   />
                 </button>
+                </div>
                 {description && (
                   <p className="fate-choice-text font-narrative text-[13px] sm:text-[15px] leading-snug text-[#efe6d2] text-center">
                     {description}
@@ -166,7 +179,7 @@ export function FateModal({ state, onFateDragStart, onFateDragEnd, onFateSelect 
           </p>
         )}
 
-        <button onClick={() => setCardsHidden(true)} className="btn btn--secondary btn--sm">
+        <button onClick={() => { markFlipped(); setCardsHidden(true); }} className="btn btn--secondary btn--sm">
           <EyeOff className="w-3.5 h-3.5" /> Ver tablero
         </button>
       </div>

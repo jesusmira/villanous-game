@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { TurnPhase, CardType, ActionType } from '../core/types';
 import type { CardInst, GameState, VillainId } from '../core/types';
 import { preloadGameImages } from '../lib/preload';
@@ -27,6 +28,7 @@ import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { AttachTargetModal } from './AttachTargetModal';
 import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
+import { ObjectiveProgressToast } from './ObjectiveProgressToast';
 import { flyCardToBoard, slideCardOnBoard, slidePawn, floatPowerDelta, dealIntoHand, pulseActivatedCard, floatHandDelta } from '../lib/cardFlight';
 import { CardComponent } from './CardComponent';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -47,7 +49,7 @@ import { canMovePawn, canPlayCard, canMoveItemAlly, canMoveHero, canPayToDiscard
 import { computeKingdomCostMod } from '../core/engine/stateHelpers';
 import { getAvailableSlotIndices, getActionAtSlot } from '../core/engine/slotHelpers';
 import { buildPlayCtx, getAttachCandidates } from '../core/ai/contextBuilder';
-import { LayoutGrid, RotateCcw, ScrollText, Beaker, BookOpen, HelpCircle, Volume2, VolumeX, Music } from 'lucide-react';
+import { LayoutGrid, RotateCcw, ScrollText, Beaker, BookOpen, HelpCircle, Volume2, VolumeX, Music, Menu } from 'lucide-react';
 import { TRACKS, isMusicOn, setMusicOn, subscribeMusic, resumeMusicIfEnabled } from '../lib/music';
 import { playSound, isMuted, setMuted, subscribeMuted } from '../lib/sound';
 import type { SoundName } from '../lib/sound';
@@ -261,13 +263,17 @@ export function GameBoard({ state }: Props) {
     setReplayHeld(false);
   };
 
-  // Muestra el modal de turno cuando cambia el turno actual (solo en modo 2 jugadores)
+  // Muestra el modal de turno cuando cambia el turno actual (solo en modo 2 jugadores).
+  // Si la partida ya está ganada al empezar el turno (Maléfica o Juan ganan al EMPEZAR su turno)
+  // no se anuncia el turno: va directa la pantalla de victoria. Si la IA gana A MITAD de su turno
+  // sí hay jugada que reproducir (cola no vacía) y el aviso se mantiene.
+  const wonAtTurnStart = !!state.winner && aiReplayQueue.length === 0;
   useLayoutEffect(() => {
-    if (state.currentPlayerIndex !== prevPlayerIndexRef.current && state.players.length === 2 && !isReplaying) {
+    if (state.currentPlayerIndex !== prevPlayerIndexRef.current && state.players.length === 2 && !isReplaying && !wonAtTurnStart) {
       setShowTurnIndicator(true);
     }
     prevPlayerIndexRef.current = state.currentPlayerIndex;
-  }, [state.currentPlayerIndex, state.players.length, isReplaying]);
+  }, [state.currentPlayerIndex, state.players.length, isReplaying, wonAtTurnStart]);
 
   // ── Aviso "contra ti": algo cambió en un Reino durante el turno de OTRO jugador ──
   // (Héroe/Objeto de Destino jugado contra ti, Robar a los Ricos, Agrandar…). Se compara el estado
@@ -295,6 +301,17 @@ export function GameBoard({ state }: Props) {
   // Si el jugador dejó la música activada, vuelve a sonar al empezar la partida (el clic en
   // "Comenzar partida" justo antes cuenta como gesto del usuario para el navegador).
   useEffect(() => { resumeMusicIfEnabled(); }, []);
+  // Menú de herramientas de la barra en móvil: se cierra al tocar fuera o con Esc.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onDown = (e: PointerEvent) => { if (!toolsMenuRef.current?.contains(e.target as Node)) setToolsOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setToolsOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); window.removeEventListener('keydown', onKey); };
+  }, [toolsOpen]);
   // Seguir el turno de la IA: ubicación donde acaba de actuar (pulso dorado) — ver abajo.
   const [focusLocKeys, setFocusLocKeys] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -1216,6 +1233,36 @@ export function GameBoard({ state }: Props) {
   }
 
   // Mostrar página de pruebas si está activa
+  // Botones de la barra superior (ver el bloque "Herramientas" del render).
+  const toolItems: { key: string; label: string; menuLabel?: string; icon: ReactNode; onClick: () => void;
+    pressed?: boolean; active?: boolean; dim?: boolean; keepOpen?: boolean }[] = [
+    ...(TRACKS.length > 0 ? [{
+      key: 'music', label: musicOn ? 'Quitar la música' : 'Poner música de ambiente',
+      menuLabel: musicOn ? 'Música: sí' : 'Música: no',
+      icon: <Music className="w-4 h-4" />, onClick: () => setMusicOn(!musicOn),
+      pressed: musicOn, active: musicOn, dim: !musicOn, keepOpen: true,
+    }] : []),
+    {
+      key: 'sound', label: muted ? 'Activar sonido' : 'Silenciar', menuLabel: muted ? 'Sonido: no' : 'Sonido: sí',
+      icon: muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />,
+      onClick: () => setMuted(!muted), pressed: muted, keepOpen: true,
+    },
+    {
+      key: 'rules', label: 'Reglas del juego', icon: <HelpCircle className="w-4 h-4" />,
+      onClick: () => setGuide({ playerId: (state.players.find(p => !p.isAI) ?? state.players[0]).id, tab: 'rules' }),
+    },
+    { key: 'history', label: 'Ver histórico', icon: <ScrollText className="w-4 h-4" />, onClick: () => setHistoryOpen(true) },
+    // Depuración: solo en desarrollo (import.meta.env.DEV es false en producción y Vite lo elimina).
+    ...(import.meta.env.DEV ? [
+      { key: 'hookdeck', label: 'Cartas de Garfio', icon: <BookOpen className="w-4 h-4" />, onClick: () => setShowHookDeck(true) },
+      { key: 'tests', label: 'Pruebas de modales', icon: <Beaker className="w-4 h-4" />, onClick: () => setShowTests(true) },
+    ] : []),
+    {
+      key: 'new', label: 'Nueva partida', icon: <RotateCcw className="w-4 h-4" />,
+      onClick: () => (state.winner ? resetGame() : setShowLeaveConfirm(true)),
+    },
+  ];
+
   if (showTests) {
     return (
       <div className="flex flex-col min-h-screen bg-background">
@@ -1290,69 +1337,36 @@ export function GameBoard({ state }: Props) {
           )}
           <span className="hidden sm:inline md:hidden font-stats text-xs text-gold/80">R{displayedState.roundNumber}</span>
           <NavVillainChip state={displayedState} onOpenGuide={(playerId, tab) => setGuide({ playerId, tab })} />
-          {TRACKS.length > 0 && (
-            <button
-              onClick={() => setMusicOn(!musicOn)}
-              title={musicOn ? 'Quitar la música' : 'Poner música de ambiente'}
-              aria-label={musicOn ? 'Quitar la música' : 'Poner música de ambiente'}
-              aria-pressed={musicOn}
-              className={`transition-colors duration-200 hover:text-gold-bright ${musicOn ? 'text-gold-bright' : 'text-on-surface-variant/50'}`}
-            >
-              <Music className="w-4 h-4" />
+          {/* Herramientas: en escritorio, iconos en fila; en móvil (<768 px) no caben junto a las fases
+              y se superponían, así que van en un solo botón que despliega un menú hacia abajo. */}
+          <div className="hidden md:flex items-center gap-3">
+            {toolItems.map(t => (
+              <button key={t.key} onClick={t.onClick} title={t.label} aria-label={t.label}
+                aria-pressed={t.pressed}
+                className={`transition-colors duration-200 hover:text-gold-bright ${t.active ? 'text-gold-bright' : t.dim ? 'text-on-surface-variant/50' : 'text-on-surface-variant/80'}`}>
+                {t.icon}
+              </button>
+            ))}
+          </div>
+          <div ref={toolsMenuRef} className="relative md:hidden">
+            <button onClick={() => setToolsOpen(o => !o)}
+              title="Más opciones" aria-label="Más opciones" aria-expanded={toolsOpen} aria-haspopup="menu"
+              className={`nav-tools-trigger ${toolsOpen ? 'is-open' : ''}`}>
+              <Menu className="w-4 h-4" />
             </button>
-          )}
-          <button
-            onClick={() => setMuted(!muted)}
-            title={muted ? 'Activar sonido' : 'Silenciar'}
-            aria-label={muted ? 'Activar sonido' : 'Silenciar'}
-            aria-pressed={muted}
-            className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            onClick={() => setGuide({ playerId: (state.players.find(p => !p.isAI) ?? state.players[0]).id, tab: 'rules' })}
-            title="Reglas del juego"
-            aria-label="Reglas del juego"
-            className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setHistoryOpen(true)}
-            title="Ver histórico"
-            className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-          >
-            <ScrollText className="w-4 h-4" />
-          </button>
-          {/* Botones de depuración: solo visibles en desarrollo (npm run dev).
-              import.meta.env.DEV es false en el build de producción, y Vite elimina
-              este bloque del bundle final (tree-shaking). */}
-          {import.meta.env.DEV && (
-            <>
-              <button
-                onClick={() => setShowHookDeck(true)}
-                title="Cartas de Garfio"
-                className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-              >
-                <BookOpen className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setShowTests(true)}
-                title="Pruebas de modales"
-                className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-              >
-                <Beaker className="w-4 h-4" />
-              </button>
-            </>
-          )}
-          <button
-            onClick={() => (state.winner ? resetGame() : setShowLeaveConfirm(true))}
-            title="Nueva partida"
-            className="text-on-surface-variant/80 hover:text-gold-bright transition-colors duration-200"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
+            {toolsOpen && (
+              <div role="menu" className="nav-tools-menu">
+                {toolItems.map(t => (
+                  <button key={t.key} role="menuitem"
+                    onClick={() => { t.onClick(); if (!t.keepOpen) setToolsOpen(false); }}
+                    className={`nav-tools-item ${t.active ? 'is-active' : ''}`}>
+                    <span className="nav-tools-icon">{t.icon}</span>
+                    <span className="truncate">{t.menuLabel ?? t.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </nav>
 
@@ -1450,6 +1464,9 @@ export function GameBoard({ state }: Props) {
         </div>
       )}
 
+      {/* ── Avance hacia el objetivo (aviso flotante) ───────────── */}
+      <ObjectiveProgressToast state={displayedState} />
+
       {/* ── Winner banner ───────────────────────────────────── */}
       {/* Durante el replay de la IA no se muestra: primero se ve su turno ganador
           paso a paso; el modal (con el resumen de la jugada final) llega al terminar.
@@ -1469,7 +1486,7 @@ export function GameBoard({ state }: Props) {
       {/* ── Turn indicator modal (2 players only) ────────────── */}
       <TurnIndicatorModal
         player={displayedState.players[displayedState.currentPlayerIndex]}
-        isOpen={showTurnIndicator}
+        isOpen={showTurnIndicator && !displayedState.winner}
         onClose={handleCloseTurnIndicator}
       />
 

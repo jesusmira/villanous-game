@@ -384,6 +384,43 @@
 
   /* Aviso de turno: el nombre a gran tamaño. */
   .turn-indicator-name { display: block; font-size: clamp(40px, 9vw, 76px); line-height: 1; letter-spacing: 0.04em; }
+  /* Entrada del aviso de turno: retrato → nombre deslizándose con un barrido de luz → villano → botón. */
+  /* Sin overflow:hidden: recortaría el resplandor del nombre. Tras entrar, late con el color del villano. */
+  .turn-indicator-name {
+    animation: turn-name-in 0.7s var(--ease-premium) 0.25s both, turn-name-glow 1.2s ease-in-out 0.95s both;
+  }
+  @keyframes turn-name-in {
+    from { opacity: 0; transform: translateX(-60px); letter-spacing: 0.3em; }
+    to   { opacity: 1; transform: none; letter-spacing: 0.04em; }
+  }
+  @keyframes turn-name-glow {
+    0%, 100% { filter: none; }
+    45%      { filter: brightness(1.35) drop-shadow(0 0 18px var(--villain)); }
+  }
+  .turn-indicator-sub { display: inline-block; animation: focus-fade 0.5s ease-out 0.75s both; }
+  .turn-indicator-btn { animation: focus-rise 0.45s var(--ease-premium) 0.95s both; }
+  .turn-indicator-portrait {
+    position: relative; order: -1; width: clamp(64px, 14svh, 104px); aspect-ratio: 1; border-radius: 999px;
+    animation: turn-portrait-in 0.55s var(--ease-premium) both;
+  }
+  .turn-indicator-portrait img {
+    position: relative; width: 100%; height: 100%; object-fit: cover; border-radius: 999px; transform: scale(1);
+    border: 3px solid var(--villain); box-shadow: 0 0 24px var(--villain), 0 10px 24px rgba(0, 0, 0, 0.8);
+  }
+  .turn-indicator-ring {
+    position: absolute; inset: 0; border-radius: 999px; border: 3px solid var(--villain);
+    animation: turn-ring 1.1s ease-out 0.2s both;
+  }
+  @keyframes turn-portrait-in {
+    0%   { opacity: 0; transform: scale(0.4) rotate(-20deg); }
+    70%  { opacity: 1; transform: scale(1.1) rotate(4deg); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes turn-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.9); } }
+  @media (prefers-reduced-motion: reduce) {
+    .turn-indicator-name, .turn-indicator-sub, .turn-indicator-btn,
+    .turn-indicator-portrait, .turn-indicator-ring { animation: none; }
+  }
 
   /* ── History scrollbar ──────────────────────────────────────────── */
   .history-scroll {
