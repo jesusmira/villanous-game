@@ -28,3 +28,5 @@ assets-src/
 
 # Capturas generadas por scripts/shots.mjs (Playwright)
 screenshots/
+# Service worker que genera vite-plugin-pwa en desarrollo (devOptions)
+dev-dist/

@@ -47,6 +47,13 @@ export default defineConfig({
     aiDebugPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Service worker también con `npm run dev`: así la caché de imágenes y música funciona igual en
+      // local y el juego sigue viéndose si Supabase no responde (p. ej. proyecto pausado, 2026-12-28).
+      // Solo se permite la navegación a la raíz para no interferir con el servidor de desarrollo.
+      devOptions: {
+        enabled: true,
+        navigateFallbackAllowlist: [/^\/$/],
+      },
       manifest: {
         name: 'Villainous',
         short_name: 'Villainous',
@@ -66,7 +73,8 @@ export default defineConfig({
             handler: 'CacheFirst',
             options: {
               cacheName: 'game-images',
-              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 60 }, // 60 días
+              // 1000: con 300 no cabían todas las cartas de los 4 villanos y las más antiguas se perdían.
+              expiration: { maxEntries: 1000, maxAgeSeconds: 60 * 60 * 24 * 60 }, // 60 días
               cacheableResponse: { statuses: [0, 200] },
             },
           },

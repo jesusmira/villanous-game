@@ -401,6 +401,9 @@
   .turn-indicator-btn { animation: focus-rise 0.45s var(--ease-premium) 0.95s both; }
   .turn-indicator-portrait {
     position: relative; order: -1; width: clamp(64px, 14svh, 104px); aspect-ratio: 1; border-radius: 999px;
+    /* .modal-stage-content tiene overflow-y:auto y recortaba el halo por arriba: el margen deja
+       sitio dentro del contenedor para el resplandor y para el anillo que se expande. */
+    margin-top: 36px; flex: none;
     animation: turn-portrait-in 0.55s var(--ease-premium) both;
   }
   .turn-indicator-portrait img {
