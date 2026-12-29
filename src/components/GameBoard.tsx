@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { TurnPhase, CardType, ActionType } from '../core/types';
 import type { CardInst, GameState, VillainId } from '../core/types';
 import { preloadGameImages } from '../lib/preload';
@@ -29,6 +29,9 @@ import { AttachTargetModal } from './AttachTargetModal';
 import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
 import { ObjectiveProgressToast } from './ObjectiveProgressToast';
+import { BoardSwitcher } from './BoardSwitcher';
+import { ObjectiveTip } from './ObjectiveTip';
+import { scrollToBoard } from '../lib/scrollToBoard';
 import { flyCardToBoard, slideCardOnBoard, slidePawn, floatPowerDelta, dealIntoHand, pulseActivatedCard, floatHandDelta } from '../lib/cardFlight';
 import { CardComponent } from './CardComponent';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -256,6 +259,33 @@ export function GameBoard({ state }: Props) {
     id = setTimeout(tick, 750);
     return () => clearTimeout(id);
   }, [replayIndex, replayHeld, guideOpen]);
+
+  // Al terminar de reproducirse el turno de la IA, vuelve solo a tu tablero (si te toca a ti y la
+  // partida sigue). El primer paso de la IA ya llevaba la pantalla a su tablero.
+  const wasReplayingRef = useRef(false);
+  const humanToReturnId = !state.winner && state.players[state.currentPlayerIndex] && !state.players[state.currentPlayerIndex].isAI
+    ? state.players[state.currentPlayerIndex].id : null;
+  useEffect(() => {
+    const was = wasReplayingRef.current;
+    wasReplayingRef.current = isReplaying;
+    if (!was || isReplaying || !humanToReturnId) return;
+    const t = window.setTimeout(() => scrollToBoard(humanToReturnId), 500);
+    return () => window.clearTimeout(t);
+  }, [isReplaying, humanToReturnId]);
+
+  // Destino: al elegir carta se baja al tablero del rival (FateModal). Al resolverse, se vuelve
+  // solo al tablero de quien lo hizo, si es una persona.
+  const hadPendingFateRef = useRef(false);
+  const currentPlayerState = state.players[state.currentPlayerIndex];
+  const humanTurnId = currentPlayerState && !currentPlayerState.isAI ? currentPlayerState.id : null;
+  useEffect(() => {
+    const had = hadPendingFateRef.current;
+    hadPendingFateRef.current = !!state.pendingFate;
+    if (!had || state.pendingFate || state.winner || !humanTurnId) return;
+    // Tras la carta que vuela/arde en el tablero del rival.
+    const t = window.setTimeout(() => scrollToBoard(humanTurnId), 1100);
+    return () => window.clearTimeout(t);
+  }, [state.pendingFate, state.winner, humanTurnId]);
 
   // Cierra el modal "Turno de..." y libera el avance automático si estaba retenido.
   const handleCloseTurnIndicator = () => {
@@ -1464,6 +1494,9 @@ export function GameBoard({ state }: Props) {
         </div>
       )}
 
+      {/* ── Ir al otro tablero (botón lateral, escritorio) ───────── */}
+      <BoardSwitcher state={displayedState} />
+
       {/* ── Avance hacia el objetivo (aviso flotante) ───────────── */}
       <ObjectiveProgressToast state={displayedState} />
 
@@ -1491,7 +1524,10 @@ export function GameBoard({ state }: Props) {
       />
 
       {/* ── Main scrollable content ─────────────────────────── */}
-      <main style={{ paddingBottom: Math.max(bottomUiHeight + 24, 96) }} className={`w-full px-4 md:px-8 flex flex-col gap-12 md:gap-16 max-w-375 mx-auto ${isReplaying ? 'pt-24' : displayedState.winner ? 'pt-28' : 'pt-16'}`}>
+      {/* --board-top: dónde empieza cada tablero bajo la barra (y el aviso de la IA o de victoria);
+          en escritorio cada tablero ocupa la pantalla desde ahí (ver .player-board en board.css). */}
+      <main style={{ paddingBottom: Math.max(bottomUiHeight + 24, 96), '--board-top': `${isReplaying ? 96 : displayedState.winner ? 112 : 64}px` } as CSSProperties}
+        className={`w-full px-4 md:px-8 flex flex-col gap-12 md:gap-8 max-w-375 mx-auto ${isReplaying ? 'pt-24' : displayedState.winner ? 'pt-28' : 'pt-16'}`}>
         {displayedState.players.map((player, idx) => {
           const isActive  = isHumanTurn && displayedState.currentPlayerIndex === idx;
           const isFateTgt = state.pendingFate?.targetPlayerIndex === idx;
@@ -1605,11 +1641,10 @@ export function GameBoard({ state }: Props) {
             {/* Escritorio: avatar del villano activo, fijo a la izquierda de la mano (no sigue al
                 abanico cuando sube en modo Descartar ni cuando cambia el número de cartas); abre
                 su Guía. En móvil el acceso es el desplegable de la barra superior. */}
-            <div className="hand-avatar-dock">
+            <div className="hand-avatar-dock objective-tip-anchor">
               <button
                 type="button"
                 onClick={() => setGuide({ playerId: currentPlayer.id, tab: 'guide' })}
-                title={`Guía de ${ap.plugin.name}`}
                 aria-label={`Abrir la Guía de Villano de ${ap.plugin.name}`}
                 className="villain-avatar-ring villain-avatar-button hand-avatar"
               >
@@ -1619,6 +1654,8 @@ export function GameBoard({ state }: Props) {
                 </span>
                 <span className="villain-avatar-badge" aria-hidden="true"><BookOpen className="w-3 h-3" /></span>
               </button>
+              {/* Al pasar el ratón: objetivo y cómo vas (sustituye a la cabecera del tablero). */}
+              <ObjectiveTip state={displayedState} player={currentPlayer} side="top" />
             </div>
           </div>
           <ActionPanel

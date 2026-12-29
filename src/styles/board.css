@@ -232,6 +232,113 @@
     box-shadow: 0 0 14px rgb(var(--gold-rgb) / 0.45), inset 0 1px 0 rgba(255,255,255,0.5);
   }
 
+  /* ── Tablero de cada jugador (escritorio) ─────────────────────
+     Las ubicaciones tienen el aspecto original (franja arriba para los Héroes, 3:4, ancho según la
+     pantalla hasta 1500 px). Lo único que cambia (2026-12-29, a petición del usuario) es que cada
+     tablero ocupa la pantalla y las ubicaciones quedan centradas en vertical; el scroll se ajusta a
+     los tableros y la rueda o el botón lateral pasan al otro.
+     Alto mínimo: un móvil apaisado (≥768 px de ancho pero ~400 de alto) se queda como estaba. */
+  @media (min-width: 768px) and (min-height: 600px) {
+    html:has(.player-board) { scroll-snap-type: y mandatory; }
+    .player-board {
+      scroll-snap-align: start;
+      scroll-margin-top: var(--board-top, 64px);
+      min-height: calc(100svh - var(--board-top, 64px) - 16px);
+      display: flex; flex-direction: column; justify-content: center;
+      container-type: inline-size;
+      /* Debajo de las ubicaciones: bandeja con cartas (~226 px). Encima, para centrarlas en lo que
+         se VE entre la barra y la mano en reposo: esa reserva menos lo que asoma la mano. Si la
+         pantalla es baja y no cabe, el hueco de arriba se encoge (hasta 0). */
+      --ally-reserve: 232px;
+      --tile-h: calc((100cqw - 60px) / 4 * 4 / 3);
+      /* +40 px: un poco más abajo que el centro exacto (pedido por el usuario, 2026-12-29). */
+      --top-reserve: max(0px, min(calc(var(--ally-reserve) - var(--fan-h) * 0.26 + 40px),
+        calc(100svh - var(--board-top, 64px) - 16px - var(--tile-h) - var(--ally-reserve) + 22px)));
+      /* (+22 px: la bandeja con cartas puede bajar hasta el borde de la pantalla, bajo la mano.) */
+    }
+    /* El bloque siempre mide como si las bandejas tuvieran cartas: el tablero no salta al jugar el
+       primer Aliado. */
+    .player-board > .board-content {
+      margin-top: 0 !important;
+      padding-top: var(--top-reserve);
+      min-height: calc(var(--top-reserve) + var(--tile-h) + var(--ally-reserve));
+    }
+    /* Héroes (y sus Objetos) sobre la ubicación: algo más grandes que una carta normal para que
+       tapen del todo las dos acciones de arriba (dos fichas = 124 px), como en el juego físico. Los
+       Aliados y Objetos de la bandeja, del mismo tamaño (pedido por el usuario, 2026-12-29). */
+    .player-board [data-hero-layer] .villainous-card:not(.card-size-shrunk-slot),
+    .player-board .ally-zone .villainous-card { width: 136px; height: 204px; }
+    /* Y un poco más arriba de lo normal, asomando por encima de la ubicación (los Menguados de la
+       Reina no: van sobre su casilla). */
+    .player-board .loc-tile-box > [data-hero-layer].inset-x-0 { top: -28px !important; }
+    /* Bandejas de Aliados vacías: franja baja si el tablero no tiene ninguno. */
+    .player-board.no-allies .ally-zone.is-empty { min-height: 28px; }
+  }
+
+  /* ── Botón lateral para ir al otro tablero (BoardSwitcher, solo escritorio) ── */
+  .board-switcher-dock { display: none; }
+  @media (min-width: 768px) and (min-height: 600px) {
+    .board-switcher-dock { display: block; position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 60; }
+    .board-switcher {
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 8px 6px; border-radius: 999px; width: 64px;
+      background: linear-gradient(180deg, rgba(26, 20, 38, 0.92) 0%, rgba(12, 10, 18, 0.94) 100%);
+      border: 1px solid color-mix(in srgb, var(--villain) 50%, rgb(var(--gold-rgb) / 0.3));
+      box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.9), 0 0 18px -6px color-mix(in srgb, var(--villain) 70%, transparent);
+      color: var(--color-gold-bright);
+      transition: transform var(--dur-fast) var(--ease-premium), border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+    }
+    .board-switcher:hover {
+      transform: scale(1.06);
+      border-color: rgb(var(--gold-bright-rgb) / 0.8);
+      box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.9), 0 0 26px -4px color-mix(in srgb, var(--villain) 90%, transparent);
+    }
+    .board-switcher-avatar {
+      width: 46px; height: 46px; border-radius: 999px; overflow: hidden; background: #000;
+      box-shadow: 0 0 0 2px var(--villain);
+    }
+    .board-switcher-avatar img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.4); }
+    .board-switcher-name {
+      max-width: 56px; text-align: center;
+      font: 600 8px/1.15 'Inter', sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+      color: rgba(239, 230, 210, 0.75);
+    }
+    .board-switcher-arrow { width: 18px; height: 18px; animation: board-switcher-bob 1.6s ease-in-out infinite; }
+    @keyframes board-switcher-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 3px; } }
+    .board-switcher:has(.board-switcher-arrow:first-child) .board-switcher-arrow { animation-name: board-switcher-bob-up; }
+    @keyframes board-switcher-bob-up { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+    @media (prefers-reduced-motion: reduce) { .board-switcher-arrow { animation: none; } }
+  }
+
+  /* ── Caja de objetivo al pasar por un retrato (ObjectiveTip) ─────────── */
+  .objective-tip {
+    position: absolute; z-index: 80; width: 270px;
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 10px 12px; border-radius: 12px; text-align: left;
+    background:
+      linear-gradient(90deg, transparent 10%, rgb(var(--gold-bright-rgb) / 0.5) 50%, transparent 90%) top center / 100% 1px no-repeat,
+      linear-gradient(180deg, rgba(26, 20, 38, 0.97) 0%, rgba(12, 10, 18, 0.98) 100%);
+    border: 1px solid color-mix(in srgb, var(--villain) 55%, rgb(var(--gold-rgb) / 0.25));
+    box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.95), 0 0 22px -10px color-mix(in srgb, var(--villain) 80%, transparent);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity var(--dur-fast) ease, transform var(--dur-fast) var(--ease-premium), visibility 0s linear var(--dur-fast);
+  }
+  .objective-tip.is-top  { left: 0; bottom: calc(100% + 10px); transform: translateY(6px); }
+  .objective-tip.is-left { right: calc(100% + 12px); top: 50%; transform: translate(6px, -50%); }
+  .objective-tip-anchor:hover > .objective-tip,
+  .objective-tip-anchor:focus-within > .objective-tip {
+    opacity: 1; visibility: visible; transition-delay: 0s;
+  }
+  .objective-tip-anchor:hover > .objective-tip.is-top,
+  .objective-tip-anchor:focus-within > .objective-tip.is-top { transform: none; }
+  .objective-tip-anchor:hover > .objective-tip.is-left,
+  .objective-tip-anchor:focus-within > .objective-tip.is-left { transform: translate(0, -50%); }
+  .objective-tip-villain { white-space: nowrap; font: 700 15px/1.1 'Cinzel', serif; letter-spacing: 0.05em; color: var(--color-gold-bright); }
+  .objective-tip-player { font: italic 400 14px/1.2 'EB Garamond', serif; color: rgba(239, 230, 210, 0.65); }
+  .objective-tip-goal { font: italic 400 14px/1.35 'EB Garamond', serif; color: rgba(241, 230, 204, 0.9); }
+  .objective-tip .guide-progress { font-size: 11px; }
+
   /* ── Ally/card zone (dashed slot below location) ──────────── */
   .card-slot {
     border: 1px solid rgb(var(--gold-rgb) / 0.10);

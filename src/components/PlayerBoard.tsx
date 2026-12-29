@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import type { CSSProperties } from 'react';
 import type { GameState, PlayerState, CardInstId } from '../core/types';
 import { LocationIndicator } from './LocationIndicator';
 import { getPlugin } from '../core/villains/registry';
@@ -77,19 +78,26 @@ export function PlayerBoard({ state, player, isActive, alertLocKeys, focusLocKey
     }
   }
 
-  return (
-    <article className="space-y-2 sm:space-y-5" data-player-board={player.id}>
+  // Sin ningún Aliado/Objeto en todo el tablero: las bandejas vacías se quedan en una franja
+  // (escritorio incluido). Con alguno, las vacías mantienen su alto para que la fila no baile.
+  const hasAllyCards = Object.values(player.locationStates).some(ls => ls.villainCardInstIds.length > 0);
 
-      {/* La ficha del villano (avatar, objetivo, recursos) vive ahora en el desplegable de la barra
-          superior (NavVillainChip); el tablero empieza directamente por las ubicaciones. */}
+  return (
+    <article
+      className={`player-board space-y-2 sm:space-y-5 ${hasAllyCards ? '' : 'no-allies'}`}
+      style={{ '--villain': plugin.color } as CSSProperties}
+      data-player-board={player.id}>
+
+      {/* Sin cabecera (2026-12-29): el objetivo y su progreso salen al pasar el ratón por el
+          retrato de abajo (tu villano) o por el del botón lateral (el rival). */}
 
       {/* ── Location grid ────────────────────────────────── */}
       {/* Retrato (vertical): 1 ubicación a la vez, a todo el ancho, con scroll-snap. Horizontal
           (landscape, incluido desktop): sin cambios, las 4 en grid como siempre — el criterio es
           la orientación real, no el ancho, para que un móvil en landscape también quede como antes. */}
       <LocationIndicator state={state} player={player} locations={plugin.locations} scrollerRef={scrollerRef} highlightedLocIds={litLocIds} />
-      <div ref={scrollerRef} className="overflow-x-auto landscape:overflow-x-visible snap-x snap-mandatory landscape:snap-none pb-2 scrollbar-hide">
-        <div className="flex landscape:grid landscape:grid-cols-4 gap-3 md:gap-5 landscape:min-w-160 items-start relative z-20">
+      <div ref={scrollerRef} className="board-content overflow-x-auto landscape:overflow-x-visible snap-x snap-mandatory landscape:snap-none pb-2 scrollbar-hide">
+        <div className="loc-grid flex landscape:grid landscape:grid-cols-4 gap-3 md:gap-5 landscape:min-w-160 items-start relative z-20">
           {plugin.locations.map((locDef, locIndex) => {
             const locState      = player.locationStates[locDef.id];
             const covered        = getCoveredSlotIndices(state, player.id, locDef.id);
