@@ -26,6 +26,27 @@
     pointer-events: none;
     z-index: 15;
   }
+  /* Ilustración más clara (2026-12-29): antes la viñeta interior (50 px al 75 %) y el degradado
+     de abajo (hasta la mitad) la apagaban. Ahora la imagen se aviva un poco, la viñeta es más
+     corta y el degradado oscuro solo sube hasta detrás del nombre. Al pasar el ratón, la
+     ilustración se acerca y se ilumina un poco (no en bloqueadas). */
+  .loc-frame { box-shadow:
+      inset 0 0 0 1px rgba(0,0,0,0.6),
+      inset 0 0 0 3px rgb(var(--gold-rgb) / 0.10),
+      inset 0 0 34px rgba(0,0,0,0.5),
+      0 2px 3px rgba(0,0,0,0.6),
+      0 14px 26px -6px rgba(0,0,0,0.7),
+      0 34px 60px -20px rgba(0,0,0,0.85); }
+  .loc-art {
+    filter: brightness(1.1) saturate(1.15) contrast(1.04);
+    transform-origin: 50% 45%;
+    transition: transform 0.6s var(--ease-premium), filter 0.6s var(--ease-premium);
+  }
+  .loc-art-shade { background: linear-gradient(0deg, rgb(14 14 14 / 0.8) 0%, rgb(14 14 14 / 0.35) 16%, transparent 34%) !important; }
+  @media (hover: hover) {
+    .loc-frame:not(.is-locked):hover .loc-art { transform: scale(1.04); filter: brightness(1.2) saturate(1.2) contrast(1.04); }
+  }
+  @media (prefers-reduced-motion: reduce) { .loc-art { transition: none; } }
   .loc-frame.is-idle:hover {
     transform: translateY(-2px);
     border-color: rgb(var(--gold-bright-rgb) / 0.75);
@@ -108,7 +129,15 @@
   .action-token-value { font-size: 16px; }
   @media (min-width: 1024px) {
     .action-token-size { width: 56px; height: 56px; }
-    .action-token-value { font-size: 20px; }
+    .action-token-value { font-size: 22px; }
+    /* Insignia de valor (Mover/Descartar 2, etc.): 16 px y 8 px de letra no se leían. */
+    .action-token-badge { width: 20px !important; height: 20px !important; font-size: 11px !important; }
+  }
+  /* Número de Poder: contorno oscuro para leerse sobre la moneda dorada. */
+  .action-token-value {
+    color: #fff0bf !important;
+    -webkit-text-stroke: 3px rgba(20, 12, 4, 0.9);
+    paint-order: stroke fill;
   }
   @media (max-width: 1023.98px) and (max-height: 500px) {
     .action-token-size { width: 34px; height: 34px; }
@@ -362,6 +391,26 @@
     box-shadow: inset 0 2px 10px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(0,0,0,0.35), 0 1px 0 rgba(255,255,255,0.03);
   }
   .ally-zone:hover { border-color: rgb(var(--gold-rgb) / 0.28); }
+  /* Aliados/Objetos amontonados: cada uno tapa 40 px del anterior. */
+  .ally-stack-item + .ally-stack-item { margin-left: -40px; }
+  @media (min-width: 768px) and (min-height: 600px) {
+    /* Menos ruido (2026-12-29): sin el rótulo "Aliados y objetos" en las bandejas vacías, que
+       casi no se veía y se repetía 8 veces; la bandeja vacía se queda en un hueco discreto que se
+       marca al pasar el ratón o al arrastrar encima. */
+    .ally-zone-label { display: none; }
+    .ally-zone.is-empty { background: rgba(8, 6, 12, 0.22); border-color: rgb(var(--gold-rgb) / 0.06); }
+    /* Al pasar el ratón por un montón, se abre en abanico: las cartas se separan (6 px de hueco)
+       y giran un poco; el montón crece por igual a los dos lados, por encima de las bandejas
+       vecinas si no cabe en la suya. */
+    .ally-stack { position: relative; transition: transform 0.35s var(--ease-premium); }
+    .ally-stack:hover { z-index: 30; transform: translateX(calc(-23px * (var(--n) - 1))); }
+    .ally-stack-item { transition: margin-left 0.35s var(--ease-premium), transform 0.35s var(--ease-premium); transform-origin: 50% 100%; }
+    .ally-stack:hover > .ally-stack-item + .ally-stack-item { margin-left: 6px; }
+    .ally-stack:hover > .ally-stack-item:first-child:not(:only-child) { transform: rotate(-3deg); }
+    .ally-stack:hover > .ally-stack-item:last-child:not(:only-child) { transform: rotate(3deg); }
+    .ally-stack:hover > .ally-stack-item:hover { transform: translateY(-8px); }
+    @media (prefers-reduced-motion: reduce) { .ally-stack-item { transition: none; } }
+  }
   /* Móvil vertical: la zona de Aliados vacía se queda en una franja (antes ocupaba 80 px de
      pantalla sin mostrar nada). En horizontal/escritorio se mantiene para no desalinear la fila. */
   @media (orientation: portrait) {

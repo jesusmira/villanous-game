@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CardDeck } from '../core/types';
 import type { LocationDef, LocationState, GameState, CardInstId, CardInst } from '../core/types';
+import type { CSSProperties } from 'react';
 import { CardComponent } from './CardComponent';
 import { AttachTargetModal } from './AttachTargetModal';
 import { createPortal } from 'react-dom';
@@ -335,7 +336,7 @@ export function LocationTile({
           {/* Board artwork image */}
           {boardImageUrl && (
             <div
-              className="absolute inset-0 pointer-events-none"
+              className="loc-art absolute inset-0 pointer-events-none"
               style={{
                 backgroundImage: `url(${boardImageUrl})`,
                 backgroundSize: '400% auto',
@@ -350,7 +351,7 @@ export function LocationTile({
             style={{ background: boardImageUrl
               ? `linear-gradient(160deg, ${villainColor}22 0%, rgba(14,14,14,0.2) 100%)`
               : `linear-gradient(160deg, ${villainColor}28 0%, #0e0e0e 65%)` }} />
-          <div className="absolute inset-0 pointer-events-none bg-linear-to-t from-background/75 via-background/10 to-transparent" />
+          <div className="loc-art-shade absolute inset-0 pointer-events-none bg-linear-to-t from-background/75 via-background/10 to-transparent" />
 
           {/* Aviso "contra ti": pulso rojo cuando el rival acaba de tocar esta ubicación */}
           {alertKey ? <span key={alertKey} className="loc-alert-ring" aria-hidden="true" /> : null}
@@ -484,24 +485,23 @@ export function LocationTile({
       {/* ── Ally / villain card zone — heroes NOT here ──────── */}
       <div className={`card-slot ally-zone group ${allyZoneCards.length === 0 ? 'is-empty' : ''}`}>
         {allyZoneCards.length === 0 ? (
-          <span className="absolute bottom-1 left-2 font-serif text-[7px] font-semibold text-gold/35 uppercase tracking-[0.2em] group-hover:text-gold/60 transition-colors">
+          <span className="ally-zone-label absolute bottom-1 left-2 font-serif text-[7px] font-semibold text-gold/35 uppercase tracking-[0.2em] group-hover:text-gold/60 transition-colors">
             Aliados y objetos
           </span>
         ) : (
           /* Stacked cards - overlap based on count */
-          <div className={`flex transition-all duration-200 ${allyZoneCards.length === 1 ? 'justify-center w-full' : ''}`}
+          <div className={`ally-stack flex transition-all duration-200 ${allyZoneCards.length === 1 ? 'justify-center w-full' : ''}`}
             style={{
+              '--n': allyZoneCards.length,
               marginLeft: allyZoneCards.length > 1 ? '2px' : '0px',
               gap: '0px',
               marginRight: allyZoneCards.length > 1 ? `${(allyZoneCards.length - 1) * 20}px` : '0px'
-            }}>
-            {allyZoneCards.map((card, idx) => {
+            } as CSSProperties}>
+            {allyZoneCards.map(card => {
               const isRaven  = card.instId === ravenInstId  && !!onRavenDragStart;
               const isSherif = card.instId === sherifInstId && !!onSherifDragStart;
               return (
-              <div key={card.instId}
-                className="hover:z-10 shrink-0"
-                style={{ marginLeft: idx === 0 ? '0px' : '-40px' }}>
+              <div key={card.instId} className="ally-stack-item hover:z-10 shrink-0">
                 <CardComponent
                   card={card}
                   state={state}
@@ -627,7 +627,7 @@ function ActionToken({ slotType, slotValue, covered, available, used = false, hi
 
       {/* Corner badge for non-GAIN_POWER slots with a value (outside overflow-hidden) */}
       {!isGainPower && slotValue !== undefined && (
-        <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-tertiary text-on-tertiary font-stats font-bold text-[8px] flex items-center justify-center shadow-md z-10">
+        <span className="action-token-badge absolute -top-1 -right-1 w-4 h-4 rounded-full bg-tertiary text-on-tertiary font-stats font-bold text-[8px] flex items-center justify-center shadow-md z-10">
           {slotValue}
         </span>
       )}
