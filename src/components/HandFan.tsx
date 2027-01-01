@@ -11,6 +11,8 @@ interface Props {
   dragCardId: string | null;
   /** Cartas que se pueden jugar ahora mismo en alguna ubicación (brillo de "jugable"). */
   playableIds: ReadonlySet<string>;
+  /** Cartas que no se pueden pagar con el Poder actual (se oscurecen un poco). */
+  unaffordableIds?: ReadonlySet<string>;
   /** Flora (Maléfica): la mano está al descubierto para el rival. */
   revealed?: boolean;
   /** Clic en una carta fuera del modo Descartar: abre el Modo Enfoque. */
@@ -33,7 +35,7 @@ interface Props {
  * y --fan-step (giro entre cartas, menor cuantas más cartas haya).
  */
 export function HandFan({
-  state, cards, selectedCardId, dragCardId, playableIds, revealed,
+  state, cards, selectedCardId, dragCardId, playableIds, unaffordableIds, revealed,
   onInspect, dragEnabled, onDragStart, onDragEnd,
   discardMode, discardIds, onToggleDiscard,
 }: Props) {
@@ -53,6 +55,7 @@ export function HandFan({
         const isMarked   = discardMode && discardIds.includes(card.instId);
         const isSelected = !discardMode && selectedCardId === card.instId;
         const isPlayable = !discardMode && !isSelected && playableIds.has(card.instId);
+        const isPricey   = !discardMode && !isSelected && !!unaffordableIds?.has(card.instId);
         return (
           <DragSource
             key={card.instId}
@@ -63,7 +66,7 @@ export function HandFan({
             onStart={() => onDragStart(card.instId)}
             onEnd={onDragEnd}
             onClick={() => (discardMode ? onToggleDiscard(card.instId) : onInspect(card))}
-            className={`hand-fan-slot ${isSelected ? 'is-selected' : ''} ${isPlayable ? 'is-playable' : ''} ${isMarked ? 'is-marked' : ''} ${dragCardId === card.instId ? 'is-dragging' : ''} ${dragEnabled && !discardMode ? 'cursor-grab active:cursor-grabbing touch-none select-none' : 'cursor-pointer'}`}
+            className={`hand-fan-slot ${isSelected ? 'is-selected' : ''} ${isPlayable ? 'is-playable' : ''} ${isPricey ? 'is-unaffordable' : ''} ${isMarked ? 'is-marked' : ''} ${dragCardId === card.instId ? 'is-dragging' : ''} ${dragEnabled && !discardMode ? 'cursor-grab active:cursor-grabbing touch-none select-none' : 'cursor-pointer'}`}
             style={{ '--fan': i - mid, zIndex: isSelected ? 60 : 10 + i }}
           >
             {/* Solo este envoltorio se mueve al pasar el ratón; el slot (zona sensible) queda fijo. */}

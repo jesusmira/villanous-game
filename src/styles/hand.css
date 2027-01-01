@@ -116,6 +116,15 @@
     transform: rotate(calc(var(--fan) * var(--fan-step) * -1))
                translateY(calc(var(--fan-h) * (var(--fan-show) - 1.02) - var(--fan) * var(--fan) * 4px));
   }
+  /* Escritorio con ratón: la carta señalada crece más (se lee el texto sin abrir el Enfoque). */
+  @media (min-width: 1024px) and (hover: hover) {
+    .hand-fan-slot:hover .hand-fan-card,
+    .hand-fan-slot.is-selected:hover .hand-fan-card {
+      transform: rotate(calc(var(--fan) * var(--fan-step) * -1))
+                 translateY(calc(var(--fan-h) * (var(--fan-show) - 1.04) - var(--fan) * var(--fan) * 4px))
+                 scale(1.32);
+    }
+  }
   /* Descartar: todas suben (sin enderezarse) para poder elegir varias. */
   .hand-fan.is-raised .hand-fan-card {
     transform: translateY(calc(var(--fan-h) * (var(--fan-show) - 1)));
@@ -130,6 +139,9 @@
     border-color: #8be6b6;
     box-shadow: 0 0 0 1px rgba(139,230,182,0.9), 0 0 14px rgba(111,220,164,0.65), 0 0 30px rgba(111,220,164,0.25), var(--shadow-card);
   }
+  /* Sin Poder suficiente para pagarla: apagada (al pasar el ratón se ve normal para leerla). */
+  .hand-fan-slot.is-unaffordable .hand-fan-card { filter: saturate(0.5) brightness(0.62); transition: filter var(--dur-fast) ease, transform var(--dur-med) var(--ease-premium); }
+  .hand-fan-slot.is-unaffordable:hover .hand-fan-card { filter: none; }
   .hand-fan-slot.is-marked { filter: saturate(0.4) brightness(0.65); }
   .hand-fan-slot.is-marked .villainous-card { border-color: rgba(240,110,110,0.85); }
   .hand-fan-slot.is-dragging { opacity: 0.35; }

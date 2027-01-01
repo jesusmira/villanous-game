@@ -857,6 +857,21 @@ export function GameBoard({ state }: Props) {
     return ids;
   })();
 
+  // Cartas de la mano que no podrías pagar con tu Poder actual en ninguna ubicación (contando
+  // rebajas/encarecimientos de tu Reino). Se oscurecen un poco en tu turno, en cualquier fase.
+  const unaffordableIds = ((): Set<string> => {
+    const ids = new Set<string>();
+    if (!isHumanTurn) return ids;
+    for (const id of currentPlayer.handInstIds) {
+      const card = displayedState.allCards[id];
+      if (!card) continue;
+      const cheapest = Math.min(...ap.plugin.locations.map(l =>
+        Math.max(0, card.baseCost + card.costModifier + computeKingdomCostMod(displayedState, currentPlayer.id, card, l.id))));
+      if (cheapest > currentPlayer.power) ids.add(id);
+    }
+    return ids;
+  })();
+
   // ── Play highlights: resalta ubicaciones al seleccionar o arrastrar carta ─
   type PlayState = 'valid' | 'cant-afford' | 'blocked';
   const activeHighlightId = dragCardId ?? selectedCardId;
@@ -1628,6 +1643,7 @@ export function GameBoard({ state }: Props) {
               selectedCardId={selectedCardId}
               dragCardId={dragCardId}
               playableIds={playableIds}
+              unaffordableIds={unaffordableIds}
               revealed={handRevealed}
               onInspect={card => setFocusCard({ card, from: 'hand' })}
               dragEnabled={!isCoarsePointer}
