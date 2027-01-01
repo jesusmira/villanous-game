@@ -40,6 +40,12 @@ const MOB_CIRCLE_W = 'w-[clamp(35px,22svh,90px)]';
 type GameMode    = '1v1' | 'vsia' | null;
 type ActivePlayer = 'player1' | 'player2';
 
+/** Color del villano aclarado para texto sobre fondo oscuro: el morado de Maléfica (#4a0080)
+ *  casi no se leía. Se mezcla con blanco; los colores ya claros (oro de Juan) apenas cambian. */
+function readableOn(color: string): string {
+  return `color-mix(in srgb, ${color} 55%, #f3e6ff)`;
+}
+
 // ── Retrato con fundido ──────────────────────────────────────────────────────
 /** Retrato que aparece con un fundido al cargar; `key` por villano lo reinicia al cambiar. */
 function Portrait({ villainId, alt }: { villainId: VillainId; alt?: string }) {
@@ -95,7 +101,7 @@ function VillainCircle({ villainId, name, color, desc, onSelect, isP1, isP2, act
         onMouseEnter={() => setTip(true)}
         onMouseLeave={() => setTip(false)}
         className={`text-[9px] sm:text-[10px] font-serif text-center leading-tight w-full truncate transition-colors bg-transparent border-0 p-0 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:brightness-150'}`}
-        style={{ color: selected ? color : 'rgba(200,190,220,0.45)' }}
+        style={{ color: selected ? readableOn(color) : 'rgba(200,190,220,0.45)' }}
       >{name}</button>
       {tip && (
         <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-surface-container-high border border-outline-variant/60 rounded-lg p-2 w-28 z-50 shadow-lg pointer-events-none">
@@ -138,7 +144,7 @@ function PlayerCard({ label, name, villainId, vColor, vName, onNameChange, isAct
           onClick={e => e.stopPropagation()}
           className="bg-surface-container border border-outline-variant/50 rounded px-2 py-1 text-xs text-on-surface outline-none focus:border-primary/60 w-full"
         />
-        <span className="font-serif text-[10px] leading-tight truncate" style={{ color: vColor ?? 'transparent', minHeight: '0.875rem' }}>
+        <span className="font-serif text-[10px] leading-tight truncate" style={{ color: vColor ? readableOn(vColor) : 'transparent', minHeight: '0.875rem' }}>
           {vName ?? ' '}
         </span>
       </div>
