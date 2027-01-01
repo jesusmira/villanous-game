@@ -5,8 +5,9 @@ import { getAllPlugins } from '../core/villains/registry';
 import { useGameStore } from '../state/gameStore';
 import { Image } from './Image';
 import { assetUrl } from '../lib/assets';
-import { ArrowLeft, ChevronLeft, ChevronRight, History } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, History, GraduationCap } from 'lucide-react';
 import { MatchHistoryScreen } from './MatchHistoryScreen';
+import { HowToPlayModal } from './HowToPlayModal';
 
 const REAL_VILLAINS = getAllPlugins().map(p => ({
   id: p.id as VillainId,
@@ -186,6 +187,7 @@ export function GameSetup() {
   const initGame = useGameStore(s => s.initGame);
   const [gameMode, setGameMode]         = useState<GameMode>(null);
   const [showHistory, setShowHistory]   = useState(false);
+  const [showHowTo, setShowHowTo]       = useState(false);
   const [activePlayer, setActivePlayer] = useState<ActivePlayer>('player1');
 
   // El carrusel de 1 fila (svh) y la rejilla de escritorio asumen ancho sobrante / alto
@@ -287,11 +289,16 @@ export function GameSetup() {
             className="home-btn is-primary" style={{ '--i': 1 } as CSSProperties}>
             Jugador vs IA
           </button>
-          <button onClick={() => setShowHistory(true)}
+          <button onClick={() => setShowHowTo(true)}
             className="home-btn is-quiet" style={{ '--i': 2 } as CSSProperties}>
+            <GraduationCap className="w-4 h-4" /> Cómo jugar
+          </button>
+          <button onClick={() => setShowHistory(true)}
+            className="home-btn is-quiet" style={{ '--i': 3 } as CSSProperties}>
             <History className="w-3.5 h-3.5" /> Historial
           </button>
         </div>
+        {showHowTo && <HowToPlayModal onClose={() => setShowHowTo(false)} />}
         {/* Los villanos disponibles, en fila: solo decoración (se eligen en la pantalla siguiente). */}
         <div className="home-portraits" aria-hidden="true">
           {VILLAIN_OPTIONS.map((v, i) => (

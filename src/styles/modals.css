@@ -610,4 +610,118 @@
     background: rgba(255,255,255,0.04);
     font-size: 15px;
   }
+
+  /* ── "Cómo jugar" (HowToPlayModal) ───────────────────────────────────────── */
+  .howto-slide { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; animation: howto-in 0.45s var(--ease-premium) both; }
+  @keyframes howto-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  .howto-visual { min-height: 150px; display: flex; align-items: center; justify-content: center; width: 100%; }
+  .howto-text { display: flex; flex-direction: column; gap: 8px; max-width: 30rem; text-align: center;
+    font: 400 16px/1.45 'EB Garamond', serif; color: rgba(241, 230, 204, 0.92); }
+  .howto-text strong { color: var(--color-gold-bright); font-weight: 600; }
+  .howto-dots { display: flex; gap: 6px; justify-content: center; }
+  .howto-dot { width: 7px; height: 7px; border-radius: 999px; background: rgba(243, 226, 179, 0.25); transition: width var(--dur-fast) ease, background var(--dur-fast) ease; }
+  .howto-dot.is-on { width: 20px; background: var(--color-gold-bright); }
+
+  .howto-portraits { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .howto-portrait { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; }
+  .howto-portrait img { width: 64px; height: 64px; border-radius: 999px; object-fit: cover; transform: scale(1); background: #000;
+    box-shadow: 0 0 0 2px var(--villain), 0 0 16px -2px color-mix(in srgb, var(--villain) 70%, transparent); }
+  .howto-portrait span { font: 600 10px/1.2 'Cinzel', serif; text-align: center; color: color-mix(in srgb, var(--villain) 50%, #f3e6ff); }
+
+  /* Ubicaciones de juguete: caja con dos filas de casillas. */
+  .howto-kingdom { display: flex; gap: 8px; }
+  .howto-loc { position: relative; width: 64px; height: 84px; border-radius: 8px; padding: 8px 6px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: linear-gradient(170deg, rgba(70, 50, 100, 0.55), rgba(20, 15, 30, 0.9));
+    border: 1px solid rgb(var(--gold-rgb) / 0.4); }
+  .howto-loc.has-pawn, .howto-loc.is-target { border-color: var(--color-gold-bright); box-shadow: 0 0 14px rgb(var(--gold-rgb) / 0.35); }
+  .howto-loc.is-target { animation: howto-target 1.6s ease-in-out infinite; }
+  @keyframes howto-target { 50% { box-shadow: 0 0 22px rgb(var(--gold-rgb) / 0.6); } }
+  .howto-loc-row { display: flex; gap: 6px; justify-content: center; }
+  .howto-loc-row i { width: 16px; height: 16px; border-radius: 999px; background: radial-gradient(circle at 35% 30%, #f7f0de, #b9ad94); box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
+  .howto-loc-row i.is-blocked { background: #3a3340; box-shadow: 0 0 0 1px rgba(0,0,0,0.6), inset 0 0 0 2px rgba(190, 60, 70, 0.7); }
+  .howto-loc-pawn { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; translate: -50% -50%; color: #f6dd94; filter: drop-shadow(0 0 6px rgba(246, 221, 148, 0.8)); }
+  .howto-loc-pawn.is-leaving { animation: howto-pawn-out 2.4s ease-in-out infinite; }
+  .howto-loc-pawn.is-arriving { animation: howto-pawn-in 2.4s ease-in-out infinite; }
+  @keyframes howto-pawn-out { 0%, 30% { opacity: 1; transform: none; } 55%, 100% { opacity: 0; transform: translateX(30px); } }
+  @keyframes howto-pawn-in { 0%, 40% { opacity: 0; transform: translateX(-30px); } 65%, 100% { opacity: 1; transform: none; } }
+
+  .howto-tokens { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; }
+  .howto-token { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 84px; }
+  .howto-token img { width: 46px; height: 46px; border-radius: 999px; box-shadow: 0 0 0 2px rgba(10, 8, 16, 0.75), 0 3px 8px rgba(0, 0, 0, 0.7); }
+  .howto-token span { font: 600 10px/1.2 'Inter', sans-serif; text-align: center; color: rgba(243, 226, 179, 0.85); }
+
+  .howto-hero { position: relative; display: flex; align-items: flex-start; }
+  .howto-hero .howto-loc { width: 110px; height: 130px; }
+  .howto-hero .howto-loc-row i { width: 24px; height: 24px; }
+  .howto-hero-card { position: absolute; left: 50%; top: -14px; z-index: 2; translate: -50% 0;
+    width: 64px; height: 92px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6px;
+    background: linear-gradient(180deg, #f6efe0, #d8ccb2); border: 1px solid rgba(255,150,140,0.6); box-shadow: 0 8px 18px rgba(0,0,0,0.7);
+    animation: howto-hero-drop 2.6s var(--ease-premium) infinite; }
+  .howto-hero-card span { font: 700 9px/1 'Cinzel', serif; color: #8a1f1f; }
+  .howto-hero-card b { font: 700 16px/1 'Cinzel', serif; color: #2a1a10; }
+  @keyframes howto-hero-drop { 0% { opacity: 0; transform: translateY(-20px); } 20%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+  .howto-draw { position: relative; width: 180px; height: 110px; }
+  .howto-card-back { position: absolute; left: 50%; bottom: 0; width: 60px; height: 90px; border-radius: 6px;
+    background: linear-gradient(160deg, #3a2750, #160f22); border: 1px solid rgb(var(--gold-rgb) / 0.6);
+    box-shadow: 0 6px 14px rgba(0,0,0,0.7);
+    transform-origin: 50% 130%;
+    animation: howto-deal 2.8s var(--ease-premium) calc(var(--i) * 0.18s) infinite; }
+  @keyframes howto-deal {
+    0%   { opacity: 0; transform: translate(-50%, -30px) rotate(0deg); }
+    25%, 85% { opacity: 1; transform: translate(calc(-50% + (var(--i) - 1.5) * 34px), 0) rotate(calc((var(--i) - 1.5) * 9deg)); }
+    100% { opacity: 0; transform: translate(calc(-50% + (var(--i) - 1.5) * 34px), 0) rotate(calc((var(--i) - 1.5) * 9deg)); }
+  }
+
+  .howto-guide-avatar { width: 96px; height: 96px; border-radius: 999px; overflow: hidden; background: #000;
+    box-shadow: 0 0 0 3px var(--villain), 0 0 0 6px rgb(var(--gold-rgb) / 0.5), 0 0 30px rgb(var(--gold-rgb) / 0.35);
+    animation: howto-pulse 2s ease-in-out infinite; }
+  .howto-guide-avatar img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.3); }
+  @keyframes howto-pulse { 50% { box-shadow: 0 0 0 3px var(--villain), 0 0 0 9px rgb(var(--gold-rgb) / 0.25), 0 0 40px rgb(var(--gold-rgb) / 0.5); } }
+
+  @media (max-width: 520px) {
+    .howto-tokens { grid-template-columns: repeat(4, 1fr); gap: 10px 4px; }
+    .howto-token { width: 68px; }
+    .howto-token img { width: 38px; height: 38px; }
+  }
+  @media (max-height: 500px) {
+    .howto-visual { min-height: 0; transform: scale(0.8); }
+    .howto-text { font-size: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .howto-slide, .howto-slide * { animation: none !important; } }
+
+  /* ── Consejos de la primera vez (FirstTimeTips) ───────────────────────────── */
+  .first-tip {
+    position: fixed; z-index: 95; left: var(--tip-x); top: var(--tip-y);
+    width: min(320px, calc(100vw - 24px));
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 14px 10px; border-radius: 12px;
+    background: linear-gradient(180deg, rgba(34, 26, 48, 0.97) 0%, rgba(16, 12, 24, 0.98) 100%);
+    border: 1px solid rgb(var(--gold-bright-rgb) / 0.7);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 26px rgb(var(--gold-rgb) / 0.3), 0 18px 40px -12px rgba(0, 0, 0, 0.95);
+    pointer-events: auto;
+    animation: first-tip-in 0.4s var(--ease-premium) both;
+  }
+  .first-tip.is-above { transform: translate(-50%, -100%); }
+  .first-tip.is-below { transform: translate(-50%, 0); }
+  .first-tip.is-free  { transform: translate(-50%, -100%); }
+  /* Flecha hacia el elemento señalado. */
+  .first-tip::after {
+    content: ''; position: absolute; left: calc(50% + var(--tip-arrow, 0px)); width: 12px; height: 12px; translate: -50% 0; rotate: 45deg;
+    background: #150f20; border: 1px solid rgb(var(--gold-bright-rgb) / 0.7);
+  }
+  .first-tip.is-above::after { bottom: -7px; border-top: 0; border-left: 0; }
+  .first-tip.is-below::after { top: -7px; border-bottom: 0; border-right: 0; background: #221a30; }
+  .first-tip.is-free::after { display: none; }
+  @keyframes first-tip-in { from { opacity: 0; scale: 0.94; } to { opacity: 1; scale: 1; } }
+  .first-tip-text { font: 400 15px/1.4 'EB Garamond', serif; color: rgba(243, 232, 208, 0.95); }
+  .first-tip-icon { display: inline-block; width: 16px; height: 16px; margin: -3px 6px 0 0; vertical-align: middle; color: var(--color-gold-bright); }
+  .first-tip-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .first-tip-off { font: 500 11px/1.2 'Inter', sans-serif; color: rgba(243, 226, 179, 0.55); text-decoration: underline; text-underline-offset: 2px; }
+  .first-tip-off:hover { color: rgba(243, 226, 179, 0.9); }
+  /* Elemento señalado: anillo dorado que late (sin tocar su tamaño ni su sitio). */
+  .tip-target { outline: 2px solid rgb(var(--gold-bright-rgb) / 0.9); outline-offset: 4px; border-radius: 14px; animation: tip-target-pulse 1.6s ease-in-out infinite; }
+  @keyframes tip-target-pulse { 50% { outline-color: rgb(var(--gold-bright-rgb) / 0.3); outline-offset: 8px; } }
+  @media (prefers-reduced-motion: reduce) { .first-tip, .tip-target { animation: none; } }
 }

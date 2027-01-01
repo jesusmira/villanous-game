@@ -31,6 +31,8 @@ import { NavVillainChip } from './NavVillainChip';
 import { ObjectiveProgressToast } from './ObjectiveProgressToast';
 import { BoardSwitcher } from './BoardSwitcher';
 import { VillainAmbient } from './VillainAmbient';
+import { FirstTimeTips } from './FirstTimeTips';
+import { HowToPlayModal } from './HowToPlayModal';
 import { ObjectiveTip } from './ObjectiveTip';
 import { scrollToBoard } from '../lib/scrollToBoard';
 import { flyCardToBoard, slideCardOnBoard, slidePawn, floatPowerDelta, dealIntoHand, pulseActivatedCard, floatHandDelta } from '../lib/cardFlight';
@@ -53,7 +55,7 @@ import { canMovePawn, canPlayCard, canMoveItemAlly, canMoveHero, canPayToDiscard
 import { computeKingdomCostMod } from '../core/engine/stateHelpers';
 import { getAvailableSlotIndices, getActionAtSlot } from '../core/engine/slotHelpers';
 import { buildPlayCtx, getAttachCandidates } from '../core/ai/contextBuilder';
-import { LayoutGrid, RotateCcw, ScrollText, Beaker, BookOpen, HelpCircle, Volume2, VolumeX, Music, Menu } from 'lucide-react';
+import { LayoutGrid, RotateCcw, ScrollText, Beaker, BookOpen, HelpCircle, Volume2, VolumeX, Music, Menu, GraduationCap } from 'lucide-react';
 import { TRACKS, isMusicOn, setMusicOn, subscribeMusic, resumeMusicIfEnabled } from '../lib/music';
 import { playSound, isMuted, setMuted, subscribeMuted } from '../lib/sound';
 import type { SoundName } from '../lib/sound';
@@ -93,6 +95,7 @@ export function GameBoard({ state }: Props) {
   const [showTests, setShowTests]           = useState(false);
   const [showHookDeck, setShowHookDeck]     = useState(false);
   const [showTurnIndicator, setShowTurnIndicator] = useState(false);
+  const [howToOpen, setHowToOpen]           = useState(false);
 
   // ─── Drag & Drop State ────────────────────────────────────────────────────
   const [dragCardId, setDragCardId]         = useState<string | null>(null);
@@ -1297,6 +1300,7 @@ export function GameBoard({ state }: Props) {
       key: 'rules', label: 'Reglas del juego', icon: <HelpCircle className="w-4 h-4" />,
       onClick: () => setGuide({ playerId: (state.players.find(p => !p.isAI) ?? state.players[0]).id, tab: 'rules' }),
     },
+    { key: 'howto', label: 'Cómo jugar', icon: <GraduationCap className="w-4 h-4" />, onClick: () => setHowToOpen(true) },
     { key: 'history', label: 'Ver histórico', icon: <ScrollText className="w-4 h-4" />, onClick: () => setHistoryOpen(true) },
     // Depuración: solo en desarrollo (import.meta.env.DEV es false en producción y Vite lo elimina).
     ...(import.meta.env.DEV ? [
@@ -1509,6 +1513,15 @@ export function GameBoard({ state }: Props) {
           <button onClick={() => setKingdomAlert(null)} className="kingdom-alert-close" aria-label="Cerrar aviso">×</button>
         </div>
       )}
+
+      {/* ── Consejos de la primera vez y "Cómo jugar" ───────────── */}
+      <FirstTimeTips
+        state={displayedState}
+        playerId={isHumanTurn ? currentPlayer.id : null}
+        blocked={startRevealOpen || showTurnIndicator || !!focusCard || !!guide || historyOpen || howToOpen
+          || !!state.pendingFate || ap.pendingAction !== null || !!dragCardId || showLeaveConfirm}
+      />
+      {howToOpen && <HowToPlayModal onClose={() => setHowToOpen(false)} />}
 
       {/* ── Ambiente del villano que se está viendo (fondo, escritorio) ── */}
       <VillainAmbient state={displayedState} />
