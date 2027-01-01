@@ -30,6 +30,7 @@ import { FateMoveDestModal } from './FateMoveDestModal';
 import { NavVillainChip } from './NavVillainChip';
 import { ObjectiveProgressToast } from './ObjectiveProgressToast';
 import { BoardSwitcher } from './BoardSwitcher';
+import { VillainAmbient } from './VillainAmbient';
 import { ObjectiveTip } from './ObjectiveTip';
 import { scrollToBoard } from '../lib/scrollToBoard';
 import { flyCardToBoard, slideCardOnBoard, slidePawn, floatPowerDelta, dealIntoHand, pulseActivatedCard, floatHandDelta } from '../lib/cardFlight';
@@ -1508,6 +1509,9 @@ export function GameBoard({ state }: Props) {
           <button onClick={() => setKingdomAlert(null)} className="kingdom-alert-close" aria-label="Cerrar aviso">×</button>
         </div>
       )}
+
+      {/* ── Ambiente del villano que se está viendo (fondo, escritorio) ── */}
+      <VillainAmbient state={displayedState} />
 
       {/* ── Ir al otro tablero (botón lateral, escritorio) ───────── */}
       <BoardSwitcher state={displayedState} />

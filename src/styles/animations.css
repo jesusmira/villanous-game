@@ -744,5 +744,152 @@
     100% { box-shadow: 0 0 0 2px var(--villain), 0 0 0 12px transparent; }
   }
   @media (prefers-reduced-motion: reduce) { .objective-toast, .objective-toast-avatar { animation-duration: 0.01s; } }
+
+  /* ── Ambiente del villano (VillainAmbient, solo escritorio) ───────────────
+     Capa fija detrás de todo (z-index -1: el fondo de la mesa está en <html>). Una capa por
+     jugador; la del tablero visible se funde a la vista y es la única que se anima. */
+  .villain-ambient { display: none; }
+  @media (min-width: 768px) and (min-height: 600px) {
+    .villain-ambient { display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+  }
+  .ambient-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease; }
+  .ambient-layer.is-on { opacity: 1; }
+  .ambient-layer:not(.is-on) * { animation-play-state: paused !important; }
+  .ambient-glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 60% 45% at 50% 100%, color-mix(in srgb, var(--villain) 30%, transparent) 0%, transparent 70%),
+      radial-gradient(ellipse 45% 35% at 8% 12%, color-mix(in srgb, var(--villain) 16%, transparent) 0%, transparent 70%);
+    animation: ambient-breathe 9s ease-in-out infinite;
+  }
+  @keyframes ambient-breathe { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+  .ambient-p { position: absolute; left: var(--x); top: var(--y); pointer-events: none; will-change: transform, opacity; }
+
+  /* Maléfica: chispas de fuego verde que suben desde abajo, oscilando. */
+  .ambient-maleficent .ambient-glow {
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 105%, rgba(70, 220, 110, 0.22) 0%, transparent 70%),
+      radial-gradient(ellipse 45% 35% at 8% 12%, rgba(110, 40, 170, 0.22) 0%, transparent 70%);
+  }
+  .ambient-maleficent .ambient-p {
+    top: auto; bottom: -10px;
+    width: calc(5px * var(--s)); height: calc(5px * var(--s)); border-radius: 50%;
+    background: radial-gradient(circle, #d8ffd9 0%, #5ef08a 40%, rgba(40, 200, 90, 0) 70%);
+    box-shadow: 0 0 10px 2px rgba(80, 235, 120, 0.55);
+    animation: ambient-rise var(--d) linear var(--delay) infinite;
+  }
+  @keyframes ambient-rise {
+    0%   { transform: translate(0, 0); opacity: 0; }
+    10%  { opacity: 0.9; }
+    50%  { transform: translate(var(--drift), -50vh); }
+    85%  { opacity: 0.5; }
+    100% { transform: translate(calc(var(--drift) * -0.5), -100vh); opacity: 0; }
+  }
+
+  /* Garfio: estrellas de Nunca Jamás que titilan y niebla marina que pasa despacio. */
+  .ambient-hook .ambient-glow {
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 105%, rgba(40, 110, 160, 0.25) 0%, transparent 70%),
+      radial-gradient(ellipse 45% 35% at 8% 12%, rgba(139, 26, 26, 0.18) 0%, transparent 70%);
+  }
+  /* Estrellas por todo el cielo (más arriba que abajo), redondas con halo. Titilan cada una a su
+     ritmo. */
+  .ambient-hook .ambient-p {
+    top: calc(var(--y) * 0.85);
+    width: calc(3.5px * var(--s)); height: calc(3.5px * var(--s)); border-radius: 50%;
+    background: #fffbe8;
+    box-shadow: 0 0 8px 2px rgba(255, 240, 200, 0.8), 0 0 18px 4px rgba(160, 200, 255, 0.25);
+    animation: ambient-twinkle calc(var(--d) * 0.3) ease-in-out var(--delay) infinite;
+  }
+  /* 1 de cada 3: estrella en cruz (dos rayos finos que se apagan hacia las puntas y un núcleo
+     brillante). */
+  .ambient-hook .ambient-p:nth-child(3n) {
+    width: calc(28px * var(--s)); height: calc(28px * var(--s)); border-radius: 0;
+    background:
+      radial-gradient(circle, #fff 0%, rgba(255, 248, 225, 0.95) 8%, rgba(255, 244, 210, 0) 20%),
+      linear-gradient(90deg, transparent 0%, #fffaf0 50%, transparent 100%) center / 100% 2px no-repeat,
+      linear-gradient(0deg, transparent 0%, #fffaf0 50%, transparent 100%) center / 2px 100% no-repeat;
+    box-shadow: none;
+    filter: drop-shadow(0 0 4px rgba(255, 245, 210, 1)) drop-shadow(0 0 10px rgba(170, 205, 255, 0.5));
+  }
+  @keyframes ambient-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.65); } 50% { opacity: 1; transform: scale(1.1); } }
+  /* Niebla marina: bancos anchos que cruzan la pantalla despacio en la mitad de abajo. */
+  .ambient-mist {
+    position: absolute; left: -60%; right: -60%; bottom: -4%; height: 46%;
+    background:
+      radial-gradient(ellipse 22% 50% at 20% 60%, rgba(175, 210, 235, 0.42) 0%, transparent 70%),
+      radial-gradient(ellipse 28% 45% at 48% 70%, rgba(175, 210, 235, 0.36) 0%, transparent 70%),
+      radial-gradient(ellipse 20% 40% at 78% 55%, rgba(175, 210, 235, 0.40) 0%, transparent 70%);
+    filter: blur(18px);
+    animation: ambient-mist 45s ease-in-out infinite alternate;
+  }
+  .ambient-mist.is-2 { bottom: 26%; height: 34%; opacity: 0.75; animation-duration: 70s; animation-direction: alternate-reverse; }
+  @keyframes ambient-mist { from { transform: translateX(-22%); } to { transform: translateX(22%); } }
+
+  /* Príncipe Juan: destellos de monedas de oro que caen despacio, centelleando. */
+  .ambient-jhon .ambient-glow {
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 105%, rgba(232, 200, 74, 0.16) 0%, transparent 70%),
+      radial-gradient(ellipse 45% 35% at 8% 12%, rgba(232, 170, 60, 0.12) 0%, transparent 70%);
+  }
+  /* Monedas de oro: cara con canto en relieve, anillo interior y corona grabada en el centro.
+     Caen girando sobre sí mismas: las impares de izquierda a derecha (eje vertical) y las pares
+     de arriba abajo (eje horizontal). Al girar se estrechan como una moneda real. */
+  .ambient-jhon .ambient-p {
+    top: -30px;
+    width: calc(22px * var(--s)); height: calc(22px * var(--s)); border-radius: 50%;
+    background:
+      radial-gradient(circle at 32% 28%, rgba(255, 250, 215, 0.95) 0%, rgba(255, 246, 200, 0) 26%),
+      radial-gradient(circle, #f4d35e 0%, #dcae35 58%, #b88a22 64%, #f2cf5c 70%, #c89a2c 84%, #7d570f 100%);
+    box-shadow:
+      inset 0 0 0 calc(1px * var(--s)) rgba(110, 72, 8, 0.75),
+      inset 0 0 0 calc(3px * var(--s)) rgba(255, 228, 130, 0.35),
+      0 0 10px rgba(255, 210, 90, 0.35);
+    display: flex; align-items: center; justify-content: center;
+    animation: ambient-coin-y calc(var(--d) * 1.2) linear var(--delay) infinite;
+  }
+  .ambient-jhon .ambient-p::after {
+    content: '\265B';
+    font-size: calc(11px * var(--s)); line-height: 1;
+    color: rgba(120, 78, 8, 0.85);
+    text-shadow: 0 1px 0 rgba(255, 236, 160, 0.7);
+  }
+  .ambient-jhon .ambient-p:nth-child(even) { animation-name: ambient-coin-x; }
+  @keyframes ambient-coin-y {
+    0%   { transform: translate(0, 0) rotateY(0deg); opacity: 0; }
+    8%   { opacity: 0.95; }
+    90%  { opacity: 0.8; }
+    100% { transform: translate(var(--drift), 108vh) rotateY(1440deg); opacity: 0; }
+  }
+  @keyframes ambient-coin-x {
+    0%   { transform: translate(0, 0) rotateX(0deg); opacity: 0; }
+    8%   { opacity: 0.95; }
+    90%  { opacity: 0.8; }
+    100% { transform: translate(var(--drift), 108vh) rotateX(1440deg); opacity: 0; }
+  }
+
+  /* Reina de Corazones: pétalos de rosa roja que caen girando. */
+  .ambient-queen .ambient-glow {
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 105%, rgba(179, 18, 63, 0.22) 0%, transparent 70%),
+      radial-gradient(ellipse 45% 35% at 8% 12%, rgba(179, 18, 63, 0.14) 0%, transparent 70%);
+  }
+  .ambient-queen .ambient-p {
+    top: -20px;
+    width: calc(12px * var(--s)); height: calc(9px * var(--s));
+    border-radius: 80% 10% 80% 10%;
+    background: linear-gradient(135deg, #e4415f 0%, #9e0f32 70%);
+    box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.35);
+    opacity: 0.75;
+    animation: ambient-petal calc(var(--d) * 1.4) linear var(--delay) infinite;
+  }
+  @keyframes ambient-petal {
+    0%   { transform: translate(0, 0) rotate(0deg) rotateX(0deg); opacity: 0; }
+    10%  { opacity: 0.8; }
+    50%  { transform: translate(var(--drift), 52vh) rotate(200deg) rotateX(160deg); }
+    90%  { opacity: 0.6; }
+    100% { transform: translate(calc(var(--drift) * -0.4), 105vh) rotate(400deg) rotateX(360deg); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .villain-ambient * { animation: none !important; } }
 }
 

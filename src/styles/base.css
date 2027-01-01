@@ -32,11 +32,12 @@
     --glow-gold: 0 0 0 1px rgb(var(--gold-bright-rgb) / 0.55), 0 0 18px rgb(var(--gold-rgb) / 0.35), 0 0 42px rgb(var(--gold-rgb) / 0.14);
   }
 
-  html { background: #0c0a12; }
-
-  body {
-    /* Mesa: gradiente morado / azul noche / marrón + viñeteado + grano. El fondo propio del
-       villano (--bg-fondo) sigue teniendo prioridad si existe. */
+  /* Mesa: gradiente morado / azul noche / marrón + viñeteado + grano. El fondo propio del
+     villano (--bg-fondo) sigue teniendo prioridad si existe. Va en <html> (no en <body>) para que
+     el ambiente del villano (VillainAmbient, z-index -1) se pinte encima de la mesa y debajo de
+     todo lo demás. */
+  html {
+    background-color: #0c0a12;
     background:
       radial-gradient(ellipse 120% 85% at 50% 40%, transparent 40%, rgba(4,3,8,0.88) 100%) fixed,
       linear-gradient(180deg, rgba(14,10,24,0.55) 0%, rgba(10,8,16,0.62) 100%) fixed,
@@ -46,6 +47,9 @@
       radial-gradient(ellipse 60% 50% at 85% 25%, rgba(28,42,92,0.40) 0%, transparent 70%) fixed,
       radial-gradient(ellipse 80% 60% at 50% 105%, rgba(74,44,22,0.45) 0%, transparent 70%) fixed,
       linear-gradient(180deg, #120e1c 0%, #0d0b16 45%, #110c0c 100%) fixed;
+  }
+
+  body {
     color: #e7e2ea;
     font-family: 'Inter', system-ui, sans-serif;
     font-feature-settings: 'cv11', 'ss01';
