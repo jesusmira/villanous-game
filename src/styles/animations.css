@@ -876,20 +876,93 @@
   }
   .ambient-queen .ambient-p {
     top: -20px;
-    width: calc(12px * var(--s)); height: calc(9px * var(--s));
+    width: calc(15px * var(--s)); height: calc(11px * var(--s));
     border-radius: 80% 10% 80% 10%;
-    background: linear-gradient(135deg, #e4415f 0%, #9e0f32 70%);
-    box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.35);
-    opacity: 0.75;
+    background: linear-gradient(135deg, #ef5a75 0%, #c01840 45%, #8a0c2b 100%);
+    box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.35), 0 0 6px rgba(230, 60, 90, 0.35);
+    opacity: 0.85;
     animation: ambient-petal calc(var(--d) * 1.4) linear var(--delay) infinite;
   }
   @keyframes ambient-petal {
     0%   { transform: translate(0, 0) rotate(0deg) rotateX(0deg); opacity: 0; }
-    10%  { opacity: 0.8; }
-    50%  { transform: translate(var(--drift), 52vh) rotate(200deg) rotateX(160deg); }
+    10%  { opacity: 0.9; }
+    30%  { transform: translate(calc(var(--drift) * 0.6), 31vh) rotate(120deg) rotateX(50deg); }
+    55%  { transform: translate(var(--drift), 57vh) rotate(220deg) rotateX(-40deg); }
+    80%  { transform: translate(calc(var(--drift) * 0.3), 83vh) rotate(320deg) rotateX(50deg); }
     90%  { opacity: 0.6; }
-    100% { transform: translate(calc(var(--drift) * -0.4), 105vh) rotate(400deg) rotateX(360deg); opacity: 0; }
+    100% { transform: translate(calc(var(--drift) * -0.4), 105vh) rotate(400deg) rotateX(0deg); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .villain-ambient * { animation: none !important; } }
+
+  /* ── Pantalla de inicio (GameSetup) ───────────────────────────────────────── */
+  /* Logo: entra con fundido y un leve zoom; después su halo late despacio. */
+  .home-logo {
+    animation: home-logo-in 1.2s var(--ease-premium) both, home-logo-glow 5s ease-in-out 1.2s infinite;
+  }
+  @keyframes home-logo-in {
+    from { opacity: 0; transform: scale(0.92) translateY(8px); filter: blur(6px) brightness(0.6); }
+    to   { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes home-logo-glow {
+    0%, 100% { filter: drop-shadow(0 0 0 rgba(150, 230, 90, 0)); }
+    50%      { filter: drop-shadow(0 0 18px rgba(150, 230, 90, 0.35)); }
+  }
+  /* Botones de la familia del tablero: fondo oscuro, filo y letra doradas; el principal, relleno
+     de oro. Al pasar el ratón cruza un brillo. Entran uno tras otro (--i). */
+  .home-btn {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 46px; padding: 10px 24px; border-radius: 10px;
+    font: 700 13px/1.2 'Cinzel', serif; letter-spacing: 0.14em; text-transform: uppercase;
+    color: #f3e2b3;
+    background: linear-gradient(180deg, rgba(36, 27, 50, 0.92) 0%, rgba(16, 12, 24, 0.95) 100%);
+    border: 1px solid rgb(var(--gold-rgb) / 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12), 0 8px 22px -10px rgba(0, 0, 0, 0.9);
+    transition: transform var(--dur-fast) var(--ease-premium), box-shadow var(--dur-fast) ease, border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+    animation: home-btn-in 0.6s var(--ease-premium) calc(0.5s + var(--i, 0) * 0.12s) both;
+  }
+  .home-btn::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+    background: linear-gradient(100deg, transparent 0%, rgba(255, 244, 210, 0.28) 50%, transparent 100%);
+    transform: skewX(-20deg); pointer-events: none;
+    transition: left 0.6s var(--ease-premium);
+  }
+  .home-btn:hover:not(:disabled)::after { left: 120%; }
+  .home-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: var(--color-gold-bright);
+    box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.18), 0 0 0 1px rgb(var(--gold-bright-rgb) / 0.35), 0 0 22px rgb(var(--gold-rgb) / 0.35), 0 10px 24px -10px rgba(0, 0, 0, 0.9);
+  }
+  .home-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+  .home-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .home-btn.is-primary {
+    color: #1c1406;
+    background: linear-gradient(180deg, #f6dd94 0%, #e0b94f 55%, #b8892c 100%);
+    border-color: #fff1c4;
+    text-shadow: 0 1px 0 rgba(255, 245, 210, 0.5);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 18px rgb(var(--gold-rgb) / 0.3), 0 8px 22px -10px rgba(0, 0, 0, 0.9);
+  }
+  .home-btn.is-quiet {
+    min-height: 40px; font-size: 11px; color: rgba(243, 226, 179, 0.7);
+    background: transparent; border-color: rgb(var(--gold-rgb) / 0.22); box-shadow: none;
+  }
+  @keyframes home-btn-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  /* Retratos de los villanos bajo los botones: aparecen escalonados y flotan suavemente. */
+  .home-portraits { display: flex; gap: 18px; justify-content: center; margin-top: 10px; }
+  .home-portrait {
+    width: 64px; height: 64px; border-radius: 999px; overflow: hidden; background: #000;
+    box-shadow: 0 0 0 2px var(--villain), 0 0 18px -2px color-mix(in srgb, var(--villain) 70%, transparent), 0 8px 18px -6px rgba(0, 0, 0, 0.9);
+    animation:
+      home-portrait-in 0.7s var(--ease-premium) calc(0.9s + var(--i, 0) * 0.12s) both,
+      home-portrait-float 4.5s ease-in-out calc(var(--i, 0) * -1.1s) infinite;
+  }
+  @keyframes home-portrait-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
+  @keyframes home-portrait-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+  @media (max-height: 500px) { .home-portraits { display: none; } }
+  /* Selección de villano: al pasar el ratón, el círculo se ilumina con el color del villano. */
+  .villain-pick:hover:not(:disabled) { box-shadow: 0 0 22px 2px color-mix(in srgb, var(--villain) 60%, transparent) !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .home-logo, .home-btn, .home-portrait { animation: none; }
+  }
 }
 

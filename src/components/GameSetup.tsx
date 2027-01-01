@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import type { CSSProperties } from 'react';
 import type { VillainId } from '../core/types';
 import { getAllPlugins } from '../core/villains/registry';
 import { useGameStore } from '../state/gameStore';
@@ -71,12 +72,13 @@ function VillainCircle({ villainId, name, color, desc, onSelect, isP1, isP2, act
         disabled={disabled}
         onMouseEnter={() => setTip(true)}
         onMouseLeave={() => setTip(false)}
-        className={`w-full max-w-[min(160px,26svh)] aspect-square rounded-full border-2 overflow-hidden transition-all relative ${disabled ? 'opacity-30 grayscale cursor-not-allowed' : 'hover:scale-105 active:scale-95'}`}
+        className={`villain-pick w-full max-w-[min(160px,26svh)] aspect-square rounded-full border-2 overflow-hidden transition-all relative ${disabled ? 'opacity-30 grayscale cursor-not-allowed' : 'hover:scale-105 active:scale-95'}`}
         style={{
+          '--villain': color,
           borderColor: selected ? color : 'rgba(73,69,78,0.55)',
           borderWidth: selected ? 3 : 2,
           boxShadow: active ? `0 0 16px 3px ${color}55` : undefined,
-        }}
+        } as CSSProperties}
       >
         <Portrait villainId={villainId} alt={name} />
         {active && <div className="absolute inset-0 rounded-full" style={{ boxShadow: `inset 0 0 12px ${color}` }} />}
@@ -268,23 +270,30 @@ export function GameSetup() {
   // ── Modo de juego ──────────────────────────────────────────────────────────
   if (gameMode === null) {
     return (
-      <div className="h-svh flex flex-col items-center justify-center px-4 gap-5">
-        <Image src="/Logo-vote-villainous.webp" className="h-28 sm:h-40 md:h-56 lg:h-72 object-contain" />
+      <div className="home-screen h-svh flex flex-col items-center justify-center px-4 gap-5">
+        <Image src="/Logo-vote-villainous.webp" className="home-logo h-28 sm:h-40 md:h-56 lg:h-72 object-contain" />
         <div className="flex flex-col gap-3 w-full max-w-xs">
           <button onClick={() => { setGameMode('1v1'); setP2IsAI(false); setP2Name('Jugador 2'); }}
-            className="px-6 py-3 min-h-11 text-sm rounded-lg font-bold uppercase transition-all hover:scale-105 active:scale-95"
-            style={{ background: 'linear-gradient(135deg,#d3bcf9,#8b5cf6)', color: '#1c1b1b' }}>
+            className="home-btn" style={{ '--i': 0 } as CSSProperties}>
             Jugador vs Jugador
           </button>
           <button onClick={() => { setGameMode('vsia'); setP2IsAI(true); setP2Name('IA'); }}
-            className="px-6 py-3 min-h-11 text-sm rounded-lg font-bold uppercase transition-all hover:scale-105 active:scale-95"
-            style={{ background: 'linear-gradient(135deg,#e9c349,#f97316)', color: '#1c1b1b' }}>
+            className="home-btn is-primary" style={{ '--i': 1 } as CSSProperties}>
             Jugador vs IA
           </button>
           <button onClick={() => setShowHistory(true)}
-            className="px-6 py-2.5 min-h-10 text-xs rounded-lg font-bold uppercase tracking-widest transition-all hover:scale-105 active:scale-95 border border-outline-variant/50 text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-2">
+            className="home-btn is-quiet" style={{ '--i': 2 } as CSSProperties}>
             <History className="w-3.5 h-3.5" /> Historial
           </button>
+        </div>
+        {/* Los villanos disponibles, en fila: solo decoración (se eligen en la pantalla siguiente). */}
+        <div className="home-portraits" aria-hidden="true">
+          {VILLAIN_OPTIONS.map((v, i) => (
+            <div key={v.id} className="home-portrait" title={v.name}
+              style={{ '--villain': v.color, '--i': i } as CSSProperties}>
+              <Portrait villainId={v.id} alt="" />
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -347,8 +356,7 @@ export function GameSetup() {
         <div className="flex justify-center px-4 pb-5 shrink-0">
           <button
             onClick={start} disabled={!p1Villain || !p2Villain}
-            className="w-full max-w-xs px-8 py-3 min-h-11 rounded-lg text-sm font-bold uppercase tracking-widest transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:enabled:opacity-85 active:enabled:scale-95"
-            style={{ background: 'linear-gradient(135deg,#2d1b4d,#4f3d71)', border: '2px solid #75fd00', color: '#75fd00' }}
+            className="home-btn is-primary w-full max-w-xs"
           >
             Comenzar Partida
           </button>
@@ -436,8 +444,7 @@ export function GameSetup() {
       <div className="flex justify-center px-4 pb-4 sm:pb-5 [@media(max-height:500px)]:pb-2">
         <button
           onClick={start} disabled={!p1Villain || !p2Villain}
-          className="w-full max-w-xs px-8 py-2.5 sm:py-3 min-h-10 sm:min-h-11 [@media(max-height:500px)]:py-1.5 [@media(max-height:500px)]:min-h-9 rounded-lg text-xs sm:text-sm font-bold uppercase tracking-widest transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:enabled:opacity-85 active:enabled:scale-95"
-          style={{ background: 'linear-gradient(135deg,#2d1b4d,#4f3d71)', border: '2px solid #75fd00', color: '#75fd00' }}
+          className="home-btn is-primary w-full max-w-xs [@media(max-height:500px)]:min-h-9"
         >
           Comenzar Partida
         </button>

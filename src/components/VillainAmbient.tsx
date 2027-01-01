@@ -4,7 +4,7 @@ import { getPlugin } from '../core/villains/registry';
 import { useVisibleBoardIndex } from '../hooks/useVisibleBoardIndex';
 
 /** Partículas por villano: cuántas y de qué tipo (la forma y el movimiento van en CSS). */
-const PARTICLE_COUNT: Record<VillainId, number> = { maleficent: 22, hook: 70, jhon: 18, queen: 14 };
+const PARTICLE_COUNT: Record<VillainId, number> = { maleficent: 22, hook: 70, jhon: 18, queen: 40 };
 
 /** Pseudoaleatorio fijo (misma posición en cada render, sin Math.random en el render). */
 function seeded(i: number, salt: number): number {
